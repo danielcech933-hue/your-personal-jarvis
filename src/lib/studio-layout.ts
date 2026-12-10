@@ -63,8 +63,10 @@ function isValidStudioPart(value: unknown): value is StudioPart {
 }
 
 export function sanitizeStudioParts(parts: unknown): StudioPart[] | null {
-  if (!Array.isArray(parts) || parts.length < 1 || parts.length > 50 || !parts.every(isValidStudioPart)) return null;
-  return parts.map(part => ({
+  if (!Array.isArray(parts) || parts.length < 1 || parts.length > 50) return null;
+  const validParts = parts.filter(isValidStudioPart);
+  if (validParts.length !== parts.length) return null;
+  return validParts.map(part => ({
     shape: part.shape,
     x: part.x,
     y: part.y,
