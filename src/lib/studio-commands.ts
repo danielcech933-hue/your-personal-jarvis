@@ -6,7 +6,7 @@ export type StudioCommand =
   | { type: 'patch'; kind: FurnitureId | null; patch: Partial<StudioObject>; relative?: boolean };
 
 export type StudioAction = {
-  operation: 'add' | 'create_custom' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment';
+  operation: 'add' | 'create_custom' | 'update_custom' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment';
   objectId?: string;
   kind?: FurnitureId;
   name?: string;
@@ -97,6 +97,19 @@ export function applyStudioAction(
       material: 'standard',
     });
     return { layout: { ...layout, objects: [...layout.objects, object] }, selectedId: id, message: 'Vytvořil jsem 3D model „' + name + '“.' };
+  }
+
+  if (action.operation === 'update_custom') {
+    const target = findTarget(layout, action, selectedId);
+    const parts = sanitizeStudioParts(action.parts);
+    if (!target || target.kind !== 'custom' || !parts) return null;
+    const name = action.name?.trim().slice(0, 60) || target.name || 'Vlastní model';
+    const updated = constrainObject({ ...target, name, parts, color: parts[0]!.color });
+    return {
+      layout: { ...layout, objects: layout.objects.map(object => object.id === target.id ? updated : object) },
+      selectedId: target.id,
+      message: 'Aktualizoval jsem 3D model „' + name + '“.',
+    };
   }
 
   if (action.operation === 'add') {
