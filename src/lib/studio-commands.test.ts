@@ -127,3 +127,23 @@ describe('AI vlastní 3D modely', () => {
     assert.equal(applyStudioAction(base(), { operation: 'create_custom', parts: chairParts }, null), null);
   });
 });
+
+
+test('AI upraví tvar existujícího vlastního modelu bez vytvoření duplikátu', () => {
+  const created = applyStudioAction(base(), { operation: 'create_custom', name: 'Židle', parts: chairParts }, null)!;
+  const updatedParts = [...chairParts, {
+    shape: 'box' as const, x: -0.5, y: 0.75, z: 0, width: 0.12, height: 0.55, depth: 0.7,
+    color: '#b88b55', material: 'wood' as const,
+  }];
+  const updated = applyStudioAction(created.layout, {
+    operation: 'update_custom',
+    objectId: created.selectedId!,
+    name: 'Židle s područkami',
+    parts: updatedParts,
+  }, created.selectedId);
+  assert.ok(updated);
+  assert.equal(updated.selectedId, created.selectedId);
+  assert.equal(updated.layout.objects.filter(object => object.kind === 'custom').length, 1);
+  assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.name, 'Židle s područkami');
+  assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.parts?.length, 7);
+});
