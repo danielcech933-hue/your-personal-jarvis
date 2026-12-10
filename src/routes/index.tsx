@@ -12,7 +12,7 @@ import { createRecognition, speak, type SpeakHandle } from "@/lib/speech";
 import { ensureSession, loadPrivateNotes, replacePrivateNotes } from "@/lib/supabase-rest";
 import { addJarvisMemory, DEFAULT_PROFILE, loadJarvisProfile, removeJarvisMemory, saveJarvisProfile, stripWakeWord, type JarvisProfile } from "@/lib/jarvis-profile";
 
-export const Route = createFileRoute("/")({ head: () => ({ meta: [{ title: "JARVIS – Desktop Companion" }, { name: "description", content: "Živý autonomní 3D osobní společník." }] }), component: JarvisPage });
+export const Route = createFileRoute("/")({ head: () => ({ meta: [{ title: "JARVIS – Desktop Companion" }, { name: "description", content: "Živý autonomní 3D osobní společník." }, { property: "og:title", content: "JARVIS – Desktop Companion" }, { property: "og:description", content: "Živý autonomní 3D osobní společník." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" }] }), component: JarvisPage });
 type Note = { id: string; text: string };
 const LEGACY_NOTES_KEY = "jarvis.notes";
 const IDLE_QUESTIONS = ["Jak se dnes máš?", "Na čem teď pracuješ?", "Mám ti s něčím pomoct?", "Je něco, co bych si měl zapamatovat?", "Nechceš chvíli jen tak pokecat?"];

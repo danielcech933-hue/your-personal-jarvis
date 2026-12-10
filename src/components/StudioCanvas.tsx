@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from 'react';
+import { buildRoomScene } from '@/lib/room-scene';
+import { presetLayout, type FurnitureId } from '@/lib/room-layout';
+import { type StudioLayout } from '@/lib/studio-layout';
+import type * as Three from 'three';
+
+type Props = { layout: StudioLayout; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; mode: 'orbit' | 'move'; view: number };
+export function StudioCanvas(props: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const latest = useRef(props); latest.current = props;
+  const refresh = useRef<(() => void) | null>(null);
+  const reset = useRef<(() => void) | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { refresh.current?.(); }, [props.layout, props.selectedId]);
+  useEffect(() => { reset.current?.(); }, [props.view]);
+  useEffect(() => {
+    const candidate = host.current; if (!candidate) return;
+    const element: HTMLDivElement = candidate;
+    let disposed = false; let cleanup = () => {};
+    void (async () => {
+      const T = await import('three');
+      const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+      if (disposed) return;
+      const renderer = new T.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      element.appendChild(renderer.domElement);
+      const scene = new T.Scene(); scene.background = new T.Color(0x20242a);
+      const camera = new T.PerspectiveCamera(42, 1, .1, 100);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.maxPolarAngle = Math.PI / 2 - .03; controls.minDistance = 3; controls.maxDistance = 22; controls.target.set(0, .65, 0);
+      const resetCamera = () => { camera.position.set(7, 6, 9); controls.target.set(0,.65,0); controls.update(); render(); };
+      scene.add(new T.HemisphereLight(0xe6efff, 0x77716a, 2.5));
+      const light = new T.DirectionalLight(0xffefd8, 3); light.position.set(2,7,4); light.castShadow = true; light.shadow.mapSize.set(1024,1024); light.shadow.camera.left = -8; light.shadow.camera.right = 8; light.shadow.camera.top = 8; light.shadow.camera.bottom = -8; scene.add(light);
+      let room: Three.Group | null = null;
+      let selection: Three.BoxHelper | null = null;
+      const objects = new Map<string, Three.Object3D>();
+      const disposeTree = (root: Three.Object3D) => root.traverse(node => { if (node instanceof T.Mesh) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
+      function render() { if (!disposed) renderer.render(scene, camera); }
+      function rebuild() {
+        if (room) { scene.remove(room); disposeTree(room); }
+        if (selection) { scene.remove(selection); selection.geometry.dispose(); selection.material.dispose(); selection = null; }
+        objects.clear();
+        const layout = latest.current.layout;
+        const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba);
+        room = base.group as Three.Group;
+        const oldFurniture = room.children.find(child => child instanceof T.Group);
+        if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
+        for (const object of layout.objects) {
+          const temp = presetLayout(layout.env); temp.items[object.kind] = object;
+          const built = buildRoomScene(T, temp, 0xb6c8ba).group as Three.Group;
+          const furniture = built.children.find(child => child instanceof T.Group);
+          const index = (['desk','sofa','decor','lamp'] as FurnitureId[]).indexOf(object.kind);
+          const model = furniture?.children[index];
+          if (model) {
+            model.removeFromParent(); model.rotation.y = object.rot; model.scale.set(object.width,object.height,object.depth);
+            model.traverse(child => {
+              child.userData['studioId'] = object.id;
+              if (child instanceof T.Mesh && child.material instanceof T.MeshStandardMaterial && object.material !== 'standard') {
+                child.material.metalness = object.material === 'metal' ? .8 : 0;
+                child.material.roughness = object.material === 'wood' ? .85 : .2;
+                if (object.material === 'glass') { child.material.transparent = true; child.material.opacity = .5; }
+              }
+            });
+            room.add(model); objects.set(object.id,model);
+          }
+          disposeTree(built);
+        }
+        scene.add(room);
+        const grid = new T.GridHelper(14,28,0x74857c,0x434a49); grid.position.y = .009; room.add(grid);
+        const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) : null;
+        if (selected) { selection = new T.BoxHelper(selected,0x74e5ba); scene.add(selection); }
+        render(); element.setAttribute('data-scene-ready','true');
+      }
+      const resize = () => { const { width, height } = element.getBoundingClientRect(); if (!width || !height) return; camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width,height); render(); };
+      const observer = new ResizeObserver(resize); observer.observe(element);
+      const raycaster = new T.Raycaster(); const pointer = new T.Vector2(); const plane = new T.Plane(new T.Vector3(0,1,0),0);
+      let down = { x: 0, y: 0 }; let dragging: string | null = null; let offset = new T.Vector3();
+      const ray = (event: PointerEvent) => { const r = renderer.domElement.getBoundingClientRect(); pointer.set((event.clientX-r.left)/r.width*2-1,-(event.clientY-r.top)/r.height*2+1); raycaster.setFromCamera(pointer,camera); };
+      const hit = (event: PointerEvent) => { ray(event); return raycaster.intersectObjects([...objects.values()],true)[0]?.object.userData['studioId'] as string | undefined; };
+      const onDown = (event: PointerEvent) => {
+        down = { x:event.clientX,y:event.clientY };
+        if (event.button !== 0 || latest.current.mode !== 'move') return;
+        const id = hit(event); if (!id) return;
+        dragging = id; controls.enabled = false; latest.current.onSelect(id);
+        const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); const model = objects.get(id);
+        if (point && model) offset = point.sub(model.position);
+        renderer.domElement.setPointerCapture(event.pointerId);
+      };
+      const onMove = (event: PointerEvent) => { if (!dragging) return; ray(event); const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); if (point) latest.current.onMove(dragging,point.x-offset.x,point.z-offset.z); };
+      const onUp = (event: PointerEvent) => { if (!dragging && Math.hypot(event.clientX-down.x,event.clientY-down.y) < 5 && event.button === 0) latest.current.onSelect(hit(event) ?? null); dragging = null; controls.enabled = true; };
+      controls.addEventListener('change',render);
+      renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
+      refresh.current = rebuild; reset.current = resetCamera;
+      resize(); resetCamera(); rebuild();
+      cleanup = () => { observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selection) { selection.geometry.dispose(); selection.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+    })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
+    return () => { disposed = true; cleanup(); };
+  }, []);
+  return <div className="studio-canvas" ref={host} aria-label="3D místnost">{error && <div role="alert" className="studio-canvas-error">3D scénu nelze zobrazit. {error}</div>}</div>;
+}
