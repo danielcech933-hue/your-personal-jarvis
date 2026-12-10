@@ -55,7 +55,15 @@ export function RoomStudio() {
   const patch = (id: string, values: Partial<StudioObject>) => {
     commit({
       ...currentRef.current.layout,
-      objects: currentRef.current.layout.objects.map(object => object.id === id ? constrainObject({ ...object, ...values }) : object),
+      objects: currentRef.current.layout.objects.map(object => {
+        if (object.id !== id) return object;
+        let next: StudioObject = { ...object, ...values };
+        if (object.kind === 'custom' && object.parts) {
+          if (values.color) next.parts = (next.parts ?? []).map(part => ({ ...part, color: values.color! }));
+          if (values.material) next.parts = (next.parts ?? []).map(part => ({ ...part, material: values.material! }));
+        }
+        return constrainObject(next);
+      }),
     });
   };
 
@@ -142,9 +150,10 @@ export function RoomStudio() {
         <div className="studio-section-title">Objekty <span>{String(layout.objects.length).padStart(2, '0')}</span></div>
         <div className="studio-object-list">
           {layout.objects.map((object, index) => {
-            const Icon = icons[object.kind];
+            const Icon = object.kind === 'custom' ? Cuboid : icons[object.kind];
+            const label = object.kind === 'custom' ? object.name || 'Vlastní model' : FURNITURE_LABELS[object.kind];
             return <Button variant="ghost" className={selectedId === object.id ? 'studio-object active' : 'studio-object'} key={object.id} onClick={() => setSelectedId(object.id)}>
-              <Icon /><span>{FURNITURE_LABELS[object.kind]} {index + 1}</span>
+              <Icon /><span>{label} {index + 1}</span>
             </Button>;
           })}
         </div>
@@ -170,7 +179,7 @@ export function RoomStudio() {
       <aside className="studio-properties">
         <div className="studio-section-title">Vlastnosti <Cuboid size={15} /></div>
         {selected ? <>
-          <div className="studio-selected-title"><span>{FURNITURE_LABELS[selected.kind]}</span>
+          <div className="studio-selected-title"><span>{selected.kind === 'custom' ? selected.name || 'Vlastní model' : FURNITURE_LABELS[selected.kind]}</span>
             <Button variant="ghost" size="icon" aria-label="Odstranit objekt" title="Odstranit objekt" onClick={() => {
               const next = { ...layout, objects: layout.objects.filter(object => object.id !== selected.id) };
               commit(next);
@@ -191,9 +200,11 @@ export function RoomStudio() {
             </label>)}
           </div></div>
           <div className="studio-property-group"><h2>Vzhled</h2>
-            <label>Varianta<select value={selected.variant} onChange={event => patch(selected.id, { variant: event.target.value })}>
-              {VARIANTS[selected.kind].map(variant => <option key={variant.value} value={variant.value}>{variant.label}</option>)}
-            </select></label>
+            {selected.kind === 'custom'
+              ? <div className="studio-custom-model-note">Vlastní 3D model · {selected.parts?.length ?? 0} geometrických dílů</div>
+              : <label>Varianta<select value={selected.variant} onChange={event => patch(selected.id, { variant: event.target.value })}>
+                  {VARIANTS[selected.kind].map(variant => <option key={variant.value} value={variant.value}>{variant.label}</option>)}
+                </select></label>}
             <label>Materiál<select value={selected.material} onChange={event => patch(selected.id, { material: event.target.value as StudioObject['material'] })}>
               <option value="standard">Výchozí</option><option value="wood">Dřevo</option><option value="metal">Kov</option><option value="glass">Sklo</option>
             </select></label>
@@ -206,7 +217,7 @@ export function RoomStudio() {
     <footer className="studio-chat">
       <div className="studio-chat-heading"><ArrowUpRight size={18} /><strong>ROOM AI ARCHITEKT</strong><span>CHAT PROPOJENÝ S 3D SCÉNOU</span>{busy && <Loader2 className="studio-chat-spinner" size={15} />}</div>
       <div className="studio-chat-log" role="log" aria-live="polite">
-        {messages.length === 0 && <div className="studio-chat-welcome">Popiš, jak má tvůj pokoj vypadat. AI může přidávat a upravovat objekty přímo v této 3D scéně.</div>}
+        {messages.length === 0 && <div className="studio-chat-welcome">Popiš, jak má tvůj pokoj vypadat. AI může upravovat scénu a vytvářet vlastní 3D nábytek z geometrických dílů – například židle, stolky, postele nebo skříně.</div>}
         {messages.slice(-8).map(message => <div key={message.id} className={'studio-chat-message ' + (message.role === 'user' ? 'user' : 'assistant')}>
           <span>{message.role === 'user' ? 'TY' : 'ROOM AI'}</span>
           {message.parts.map((part, index) => part.type === 'text' ? <p key={index}>{part.text}</p> : null)}
