@@ -85,7 +85,31 @@ export const Route = createFileRoute("/api/chat")({
         const studioMode = body.mode === "studio";
         const parsedContext = studioMode ? studioContextSchema.safeParse(body.studioContext) : null;
         const studioContext = parsedContext?.success ? parsedContext.data : null;
-        const sceneSummary = studioContext ? JSON.stringify(studioContext).slice(0, 12000) : '{"objects":[]}';
+        const selectedObject = studioContext?.objects.find(object => object.id === studioContext.selectedId);
+        const recentObjects = studioContext?.objects.slice(-20) ?? [];
+        const sceneObjects = selectedObject && !recentObjects.some(object => object.id === selectedObject.id)
+          ? [...recentObjects.slice(-19), selectedObject]
+          : recentObjects;
+        const sceneSummary = studioContext ? JSON.stringify({
+          environment: studioContext.env,
+          selectedObjectId: studioContext.selectedId,
+          objects: sceneObjects.map(object => [
+            object.id,
+            object.kind,
+            object.name ?? "",
+            [object.x, object.z],
+            Math.round(object.rot * 180 / Math.PI),
+            [object.width, object.height, object.depth],
+            object.color,
+            object.material,
+            object.kind === "custom"
+              ? (object.parts ?? []).slice(0, 25).map(part => [
+                  part.shape, part.x, part.y, part.z, part.width, part.height, part.depth,
+                  part.color, part.material, part.rotationX ?? 0, part.rotationY ?? 0, part.rotationZ ?? 0,
+                ])
+              : object.variant,
+          ]),
+        }) : '{"objects":[]}';
 
         const user = await requireUser(request);
         if (!user) return new Response("Authentication required", { status: 401 });
