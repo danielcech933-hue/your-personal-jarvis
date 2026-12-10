@@ -1,8 +1,28 @@
 import { createStudioObject, constrainObject, type StudioLayout, type StudioObject } from './studio-layout';
-import type { FurnitureId } from './room-layout';
+import type { FurnitureId, RoomEnvironment } from './room-layout';
 
-export type StudioCommand = { type: 'add'; kind: FurnitureId } | { type: 'patch'; kind: FurnitureId | null; patch: Partial<StudioObject>; relative?: boolean };
+export type StudioCommand =
+  | { type: 'add'; kind: FurnitureId }
+  | { type: 'patch'; kind: FurnitureId | null; patch: Partial<StudioObject>; relative?: boolean };
+
+export type StudioAction = {
+  operation: 'add' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment';
+  objectId?: string;
+  kind?: FurnitureId;
+  x?: number;
+  z?: number;
+  rotationDegrees?: number;
+  width?: number;
+  height?: number;
+  depth?: number;
+  color?: string;
+  variant?: string;
+  material?: StudioObject['material'];
+  env?: RoomEnvironment;
+};
+
 const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 export function parseStudioCommand(text: string): StudioCommand | null {
   const value = normalize(text);
   const kind: FurnitureId | null = /stul|stolu|stolem/.test(value) ? 'desk' : /sedack|sedacku|sedackou|sofa|gauc/.test(value) ? 'sofa' : /lamp|svetl/.test(value) ? 'lamp' : /dekor|rostlin/.test(value) ? 'decor' : null;
@@ -24,17 +44,120 @@ export function parseStudioCommand(text: string): StudioCommand | null {
   }
   return null;
 }
-export function applyStudioCommand(layout: StudioLayout, command: StudioCommand, selectedId: string | null): { layout: StudioLayout; selectedId: string; message: string } | null {
+
+function nextObjectId(layout: StudioLayout, kind: FurnitureId) {
+  let index = 0;
+  while (layout.objects.some(object => object.id === kind + '-' + index)) index += 1;
+  return kind + '-' + index;
+}
+
+function findTarget(layout: StudioLayout, action: StudioAction, selectedId: string | null) {
+  if (action.objectId) {
+    const byId = layout.objects.find(object => object.id === action.objectId);
+    if (byId) return byId;
+  }
+  if (selectedId) {
+    const selected = layout.objects.find(object => object.id === selectedId);
+    if (selected && (!action.kind || selected.kind === action.kind)) return selected;
+  }
+  return action.kind ? [...layout.objects].reverse().find(object => object.kind === action.kind) ?? null : null;
+}
+
+export function applyStudioAction(
+  layout: StudioLayout,
+  action: StudioAction,
+  selectedId: string | null,
+): { layout: StudioLayout; selectedId: string | null; message: string } | null {
+  if (action.operation === 'environment') {
+    if (!action.env) return null;
+    return { layout: { ...layout, env: action.env }, selectedId, message: 'Prostředí místnosti bylo změněno.' };
+  }
+
+  if (action.operation === 'add') {
+    if (!action.kind) return null;
+    const id = nextObjectId(layout, action.kind);
+    const base = createStudioObject(action.kind, Number(id.split('-').at(-1) ?? 0));
+    const object = constrainObject({
+      ...base,
+      id,
+      ...(action.x !== undefined ? { x: action.x } : {}),
+      ...(action.z !== undefined ? { z: action.z } : {}),
+      ...(action.width !== undefined ? { width: action.width } : {}),
+      ...(action.height !== undefined ? { height: action.height } : {}),
+      ...(action.depth !== undefined ? { depth: action.depth } : {}),
+      ...(action.color ? { color: action.color } : {}),
+      ...(action.variant ? { variant: action.variant } : {}),
+      ...(action.material ? { material: action.material } : {}),
+      ...(action.rotationDegrees !== undefined ? { rot: action.rotationDegrees * Math.PI / 180 } : {}),
+    });
+    const label = object.kind === 'sofa' ? 'sedačku' : object.kind === 'desk' ? 'stůl' : object.kind === 'lamp' ? 'lampu' : 'dekoraci';
+    return { layout: { ...layout, objects: [...layout.objects, object] }, selectedId: id, message: 'Přidal jsem ' + label + '.' };
+  }
+
+  const target = findTarget(layout, action, selectedId);
+  if (!target) return null;
+
+  if (action.operation === 'delete') {
+    const objects = layout.objects.filter(object => object.id !== target.id);
+    return { layout: { ...layout, objects }, selectedId: objects[0]?.id ?? null, message: 'Objekt byl odstraněn.' };
+  }
+
+  if (action.operation === 'duplicate') {
+    const id = nextObjectId(layout, target.kind);
+    const copy = constrainObject({ ...target, id, x: target.x + 0.5 });
+    return { layout: { ...layout, objects: [...layout.objects, copy] }, selectedId: copy.id, message: 'Objekt byl zkopírován.' };
+  }
+
+  let patch: Partial<StudioObject> = {};
+  if (action.operation === 'move') {
+    patch = {
+      ...(action.x !== undefined ? { x: action.x } : {}),
+      ...(action.z !== undefined ? { z: action.z } : {}),
+    };
+  } else if (action.operation === 'rotate') {
+    if (action.rotationDegrees === undefined) return null;
+    patch = { rot: action.rotationDegrees * Math.PI / 180 };
+  } else if (action.operation === 'resize') {
+    patch = {
+      ...(action.width !== undefined ? { width: action.width } : {}),
+      ...(action.height !== undefined ? { height: action.height } : {}),
+      ...(action.depth !== undefined ? { depth: action.depth } : {}),
+    };
+  } else if (action.operation === 'style') {
+    patch = {
+      ...(action.color ? { color: action.color } : {}),
+      ...(action.variant ? { variant: action.variant } : {}),
+      ...(action.material ? { material: action.material } : {}),
+    };
+  }
+  if (!Object.keys(patch).length) return null;
+
+  const updated = constrainObject({ ...target, ...patch });
+  return {
+    layout: { ...layout, objects: layout.objects.map(object => object.id === target.id ? updated : object) },
+    selectedId: target.id,
+    message: 'Úprava byla provedena.',
+  };
+}
+
+export function applyStudioCommand(
+  layout: StudioLayout,
+  command: StudioCommand,
+  selectedId: string | null,
+): { layout: StudioLayout; selectedId: string; message: string } | null {
   if (command.type === 'add') {
-    let index = layout.objects.length;
-    while (layout.objects.some(o => o.id === `${command.kind}-${index}`)) index++;
+    const id = nextObjectId(layout, command.kind);
+    const index = Number(id.split('-').at(-1) ?? 0);
     const object = createStudioObject(command.kind, index);
     object.x = Math.min(3.2, object.x + layout.objects.filter(o => o.kind === command.kind).length * .35);
     return { layout: { ...layout, objects: [...layout.objects, object] }, selectedId: object.id, message: 'Objekt přidán.' };
   }
-  const selected = layout.objects.find(o => o.id === selectedId && (!command.kind || o.kind === command.kind)) ?? layout.objects.find(o => o.kind === command.kind);
+  const selected = layout.objects.find(o => o.id === selectedId && (!command.kind || o.kind === command.kind)) ?? (command.kind ? layout.objects.find(o => o.kind === command.kind) : undefined);
   if (!selected) return null;
   const patch = { ...command.patch };
-  if (command.relative) for (const key of ['x', 'z', 'rot'] as const) { const change = patch[key]; if (change !== undefined) patch[key] = selected[key] + change; }
+  if (command.relative) for (const key of ['x', 'z', 'rot'] as const) {
+    const change = patch[key];
+    if (change !== undefined) patch[key] = selected[key] + change;
+  }
   return { layout: { ...layout, objects: layout.objects.map(o => o.id === selected.id ? constrainObject({ ...o, ...patch }) : o) }, selectedId: selected.id, message: 'Změna provedena.' };
 }
