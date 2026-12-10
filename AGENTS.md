@@ -9,6 +9,6 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
-- Keep ROOM AI STUDIO isolated at /studio and outside the JARVIS AuthGate; the editor is local-only and must not change existing authenticated workflows.
-- Studio layout and pure command parsing live in separate modules, with a dedicated localStorage key seeded from the existing room layout; multiple studio objects must not overwrite JARVIS furniture.
+- Keep ROOM AI STUDIO isolated at /studio, but protect it with the existing JARVIS AuthGate because its AI chat uses the authenticated AI gateway. Do not change JARVIS behavior outside the studio.
+- Studio layout and command/action handling live in separate modules, with a dedicated localStorage key seeded from the existing room layout; multiple studio objects must not overwrite JARVIS furniture. AI tool calls are validated and applied in the browser.
 - StudioCanvas dynamically imports the existing Three.js and OrbitControls and reuses buildRoomScene furniture, rendering on changes rather than a perpetual frame loop to reduce idle work.
