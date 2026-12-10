@@ -80,15 +80,16 @@ export function applyStudioAction(
     const name = action.name?.trim().slice(0, 60);
     if (!parts || !name) return null;
     const id = nextObjectId(layout, 'custom');
+    const customCount = layout.objects.filter(object => object.kind === 'custom').length;
     const object: StudioObject = constrainObject({
       id,
       kind: 'custom',
       name,
       parts,
-      x: action.x ?? 0,
+      x: action.x ?? Math.min(2.4, customCount * 0.7),
       z: action.z ?? 0,
       rot: (action.rotationDegrees ?? 0) * Math.PI / 180,
-      color: parts[0].color,
+      color: parts[0]!.color,
       variant: 'custom',
       width: action.width ?? 1,
       height: action.height ?? 1,
