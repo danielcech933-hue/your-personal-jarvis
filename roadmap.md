@@ -4,5 +4,6 @@
 - [x] Trvalé lokální ukládání oddělené od původního JARVIS pokoje.
 - [x] České lokální příkazy a testy jejich zpracování.
 - [x] AI chat přes existující Lovable AI Gateway se strukturovanými akcemi pro přidávání, přesun, rotaci, změnu rozměrů, stylu, kopírování a mazání objektů.
-- [ ] Rozšíření knihovny o další typy nábytku a import vlastních GLB modelů.
-- [ ] Ověření produkčního buildu a ruční test 3D editoru v prohlížeči.
+- [x] AI vytváří vlastní editovatelné 3D objekty z bezpečných geometrických dílů (kvádry, koule a válce), které se vykreslují přímo v Three.js.
+- [ ] Import externích GLB/GLTF modelů a fotorealistické generování přes samostatného poskytovatele.
+- [ ] Ruční ověření všech interakcí v prohlížeči a desktopu/mobilu.
