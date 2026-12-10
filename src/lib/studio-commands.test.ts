@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { applyStudioAction, parseStudioCommand, applyStudioCommand } from './studio-commands';
-import { createStudioObject, type StudioLayout } from './studio-layout';
+import { createStudioObject, type StudioLayout, type StudioPart } from './studio-layout';
 import type { FurnitureId } from './room-layout';
 
 const base = (): StudioLayout => ({
@@ -81,5 +81,76 @@ describe('AI akce ve 3D studiu', () => {
     const changed = applyStudioAction(base(), { operation: 'environment', env: 'rooftop' }, null);
     assert.equal(changed?.layout.env, 'rooftop');
     assert.equal(applyStudioAction(base(), { operation: 'rotate', kind: 'sofa' }, null), null);
+  });
+});
+
+
+describe('AI vlastní 3D modely', () => {
+  const chairParts: StudioPart[] = [
+    { shape: 'box', x: 0, y: 0.48, z: 0, width: 0.9, height: 0.16, depth: 0.85, color: '#b88b55', material: 'wood' },
+    { shape: 'box', x: 0, y: 0.98, z: -0.34, width: 0.9, height: 0.9, depth: 0.14, color: '#b88b55', material: 'wood' },
+    { shape: 'cylinder', x: -0.34, y: 0.22, z: -0.29, width: 0.08, height: 0.44, depth: 0.08, color: '#45352a', material: 'metal' },
+    { shape: 'cylinder', x: 0.34, y: 0.22, z: -0.29, width: 0.08, height: 0.44, depth: 0.08, color: '#45352a', material: 'metal' },
+    { shape: 'cylinder', x: -0.34, y: 0.22, z: 0.29, width: 0.08, height: 0.44, depth: 0.08, color: '#45352a', material: 'metal' },
+    { shape: 'cylinder', x: 0.34, y: 0.22, z: 0.29, width: 0.08, height: 0.44, depth: 0.08, color: '#45352a', material: 'metal' },
+  ];
+
+  test('AI vytvoří pojmenovaný model z reálných geometrických dílů', () => {
+    const result = applyStudioAction(base(), { operation: 'create_custom', name: 'Dřevěná jídelní židle', parts: chairParts, x: 1.1, z: 0.2 }, null);
+    assert.ok(result);
+    const chair = result.layout.objects.find(object => object.id === result.selectedId);
+    assert.equal(chair?.kind, 'custom');
+    assert.equal(chair?.name, 'Dřevěná jídelní židle');
+    assert.equal(chair?.parts?.length, 6);
+    assert.equal(chair?.x, 1.1);
+  });
+
+  test('vlastní model lze obarvit, duplikovat a odstranit', () => {
+    const created = applyStudioAction(base(), { operation: 'create_custom', name: 'Židle', parts: chairParts }, null)!;
+    const recolored = applyStudioAction(created.layout, { operation: 'style', objectId: created.selectedId!, color: '#ffffff' }, created.selectedId)!;
+    const chair = recolored.layout.objects.find(object => object.id === created.selectedId);
+    assert.ok(chair?.parts?.every(part => part.color === '#ffffff'));
+    const duplicated = applyStudioAction(recolored.layout, { operation: 'duplicate', objectId: created.selectedId! }, created.selectedId)!;
+    assert.equal(duplicated.layout.objects.filter(object => object.kind === 'custom').length, 2);
+    const deleted = applyStudioAction(duplicated.layout, { operation: 'delete', objectId: created.selectedId! }, duplicated.selectedId)!;
+    assert.equal(deleted.layout.objects.some(object => object.id === created.selectedId), false);
+  });
+
+  test('odmítne vlastní model s nebezpečným nebo chybným dílem', () => {
+    const unsafe = [{ ...chairParts[0], x: 99 }] as StudioPart[];
+    const result = applyStudioAction(base(), { operation: 'create_custom', name: 'Neplatný model', parts: unsafe }, null);
+    assert.equal(result, null);
+  });
+
+  test('odmítne vlastní model bez názvu nebo geometrie', () => {
+    assert.equal(applyStudioAction(base(), { operation: 'create_custom', name: 'Prázdný', parts: [] }, null), null);
+    assert.equal(applyStudioAction(base(), { operation: 'create_custom', parts: chairParts }, null), null);
+  });
+});
+
+
+describe('AI úpravy vlastních modelů', () => {
+  const initialParts: StudioPart[] = [
+    { shape: 'box', x: 0, y: 0.5, z: 0, width: 0.9, height: 0.18, depth: 0.8, color: '#b88b55', material: 'wood' },
+    { shape: 'box', x: 0, y: 1, z: -0.3, width: 0.9, height: 0.9, depth: 0.14, color: '#b88b55', material: 'wood' },
+  ];
+
+  test('AI upraví tvar existujícího vlastního modelu bez vytvoření duplikátu', () => {
+    const created = applyStudioAction(base(), { operation: 'create_custom', name: 'Židle', parts: initialParts }, null)!;
+    const updatedParts = [...initialParts, {
+      shape: 'box' as const, x: -0.5, y: 0.75, z: 0, width: 0.12, height: 0.55, depth: 0.7,
+      color: '#b88b55', material: 'wood' as const,
+    }];
+    const updated = applyStudioAction(created.layout, {
+      operation: 'update_custom',
+      objectId: created.selectedId!,
+      name: 'Židle s područkami',
+      parts: updatedParts,
+    }, created.selectedId);
+    assert.ok(updated);
+    assert.equal(updated.selectedId, created.selectedId);
+    assert.equal(updated.layout.objects.filter(object => object.kind === 'custom').length, 1);
+    assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.name, 'Židle s područkami');
+    assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.parts?.length, 3);
   });
 });

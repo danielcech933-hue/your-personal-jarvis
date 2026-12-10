@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { buildRoomScene } from '@/lib/room-scene';
 import { presetLayout, type FurnitureId } from '@/lib/room-layout';
+import { buildCustomStudioModel } from '@/lib/studio-geometry';
 import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
 
@@ -48,24 +49,39 @@ export function StudioCanvas(props: Props) {
         const oldFurniture = room.children.find(child => child instanceof T.Group);
         if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
         for (const object of layout.objects) {
-          const temp = presetLayout(layout.env); temp.items[object.kind] = object;
-          const built = buildRoomScene(T, temp, 0xb6c8ba).group as Three.Group;
-          const furniture = built.children.find(child => child instanceof T.Group);
-          const index = (['desk','sofa','decor','lamp'] as FurnitureId[]).indexOf(object.kind);
-          const model = furniture?.children[index];
-          if (model) {
-            model.removeFromParent(); model.rotation.y = object.rot; model.scale.set(object.width,object.height,object.depth);
-            model.traverse(child => {
-              child.userData['studioId'] = object.id;
-              if (child instanceof T.Mesh && child.material instanceof T.MeshStandardMaterial && object.material !== 'standard') {
-                child.material.metalness = object.material === 'metal' ? .8 : 0;
-                child.material.roughness = object.material === 'wood' ? .85 : .2;
-                if (object.material === 'glass') { child.material.transparent = true; child.material.opacity = .5; }
-              }
-            });
-            room.add(model); objects.set(object.id,model);
+          let model: Three.Object3D | undefined;
+          if (object.kind === 'custom') {
+            model = buildCustomStudioModel(T, object.parts ?? []) as Three.Group;
+            model.position.set(object.x, 0, object.z);
+            model.rotation.y = object.rot;
+            model.scale.set(object.width, object.height, object.depth);
+          } else {
+            const temp = presetLayout(layout.env); temp.items[object.kind] = object;
+            const built = buildRoomScene(T, temp, 0xb6c8ba).group as Three.Group;
+            const furniture = built.children.find(child => child instanceof T.Group);
+            const index = (['desk','sofa','decor','lamp'] as FurnitureId[]).indexOf(object.kind);
+            const presetModel = furniture?.children[index];
+            if (presetModel) {
+              presetModel.removeFromParent();
+              presetModel.position.set(object.x, 0, object.z);
+              presetModel.rotation.y = object.rot;
+              presetModel.scale.set(object.width, object.height, object.depth);
+              presetModel.traverse(child => {
+                if (child instanceof T.Mesh && child.material instanceof T.MeshStandardMaterial && object.material !== 'standard') {
+                  child.material.metalness = object.material === 'metal' ? .8 : 0;
+                  child.material.roughness = object.material === 'wood' ? .85 : .2;
+                  if (object.material === 'glass') { child.material.transparent = true; child.material.opacity = .5; }
+                }
+              });
+              model = presetModel;
+            }
+            disposeTree(built);
           }
-          disposeTree(built);
+          if (model) {
+            model.traverse(child => { child.userData['studioId'] = object.id; });
+            room.add(model);
+            objects.set(object.id, model);
+          }
         }
         scene.add(room);
         const grid = new T.GridHelper(14,28,0x74857c,0x434a49); grid.position.y = .009; room.add(grid);

@@ -1,4 +1,4 @@
-import { createStudioObject, constrainObject, type StudioLayout, type StudioObject } from './studio-layout';
+import { createStudioObject, constrainObject, sanitizeStudioParts, type StudioLayout, type StudioObject, type StudioPart, type StudioKind } from './studio-layout';
 import type { FurnitureId, RoomEnvironment } from './room-layout';
 
 export type StudioCommand =
@@ -6,9 +6,11 @@ export type StudioCommand =
   | { type: 'patch'; kind: FurnitureId | null; patch: Partial<StudioObject>; relative?: boolean };
 
 export type StudioAction = {
-  operation: 'add' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment';
+  operation: 'add' | 'create_custom' | 'update_custom' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment';
   objectId?: string;
   kind?: FurnitureId;
+  name?: string;
+  parts?: StudioPart[];
   x?: number;
   z?: number;
   rotationDegrees?: number;
@@ -45,7 +47,7 @@ export function parseStudioCommand(text: string): StudioCommand | null {
   return null;
 }
 
-function nextObjectId(layout: StudioLayout, kind: FurnitureId) {
+function nextObjectId(layout: StudioLayout, kind: StudioKind) {
   let index = 0;
   while (layout.objects.some(object => object.id === kind + '-' + index)) index += 1;
   return kind + '-' + index;
@@ -71,6 +73,43 @@ export function applyStudioAction(
   if (action.operation === 'environment') {
     if (!action.env) return null;
     return { layout: { ...layout, env: action.env }, selectedId, message: 'Prostředí místnosti bylo změněno.' };
+  }
+
+  if (action.operation === 'create_custom') {
+    const parts = sanitizeStudioParts(action.parts);
+    const name = action.name?.trim().slice(0, 60);
+    if (!parts || !name) return null;
+    const id = nextObjectId(layout, 'custom');
+    const customCount = layout.objects.filter(object => object.kind === 'custom').length;
+    const object: StudioObject = constrainObject({
+      id,
+      kind: 'custom',
+      name,
+      parts,
+      x: action.x ?? Math.min(2.4, customCount * 0.7),
+      z: action.z ?? 0,
+      rot: (action.rotationDegrees ?? 0) * Math.PI / 180,
+      color: parts[0]!.color,
+      variant: 'custom',
+      width: action.width ?? 1,
+      height: action.height ?? 1,
+      depth: action.depth ?? 1,
+      material: 'standard',
+    });
+    return { layout: { ...layout, objects: [...layout.objects, object] }, selectedId: id, message: 'Vytvořil jsem 3D model „' + name + '“.' };
+  }
+
+  if (action.operation === 'update_custom') {
+    const target = findTarget(layout, action, selectedId);
+    const parts = sanitizeStudioParts(action.parts);
+    if (!target || target.kind !== 'custom' || !parts) return null;
+    const name = action.name?.trim().slice(0, 60) || target.name || 'Vlastní model';
+    const updated = constrainObject({ ...target, name, parts, color: parts[0]!.color });
+    return {
+      layout: { ...layout, objects: layout.objects.map(object => object.id === target.id ? updated : object) },
+      selectedId: target.id,
+      message: 'Aktualizoval jsem 3D model „' + name + '“.',
+    };
   }
 
   if (action.operation === 'add') {
@@ -104,7 +143,7 @@ export function applyStudioAction(
 
   if (action.operation === 'duplicate') {
     const id = nextObjectId(layout, target.kind);
-    const copy = constrainObject({ ...target, id, x: target.x + 0.5 });
+    const copy = constrainObject({ ...target, id, x: target.x + 0.5, ...(target.parts ? { parts: target.parts.map(part => ({ ...part })) } : {}) });
     return { layout: { ...layout, objects: [...layout.objects, copy] }, selectedId: copy.id, message: 'Objekt byl zkopírován.' };
   }
 
@@ -128,6 +167,13 @@ export function applyStudioAction(
       ...(action.color ? { color: action.color } : {}),
       ...(action.variant ? { variant: action.variant } : {}),
       ...(action.material ? { material: action.material } : {}),
+      ...(target.kind === 'custom' && target.parts ? {
+        parts: target.parts.map(part => ({
+          ...part,
+          ...(action.color ? { color: action.color } : {}),
+          ...(action.material ? { material: action.material } : {}),
+        })),
+      } : {}),
     };
   }
   if (!Object.keys(patch).length) return null;
