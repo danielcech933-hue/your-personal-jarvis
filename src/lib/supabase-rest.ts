@@ -86,3 +86,50 @@ export async function replacePrivateNotes(session: AuthSession, notes: { id: str
 }
 
 export { SUPABASE_URL, SUPABASE_KEY };
+
+
+export type PrivateStudioProject = {
+  project_name: string;
+  scene: unknown;
+  updated_at: string;
+};
+
+const STUDIO_PROJECT_ID = "main";
+
+export async function loadPrivateStudioProject(session: AuthSession): Promise<PrivateStudioProject | null> {
+  const query = new URLSearchParams({
+    select: "project_name,scene,updated_at",
+    client_project_id: "eq." + STUDIO_PROJECT_ID,
+    user_id: "eq." + session.user.id,
+    limit: "1",
+  });
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/room_studio_projects?${query.toString()}`, {
+    headers: headers(session.access_token),
+  });
+  if (!response.ok) throw new Error("Cloudový návrh se nepodařilo načíst.");
+  const rows = await response.json() as PrivateStudioProject[];
+  return rows[0] ?? null;
+}
+
+export async function savePrivateStudioProject(
+  session: AuthSession,
+  project: { projectName: string; scene: unknown },
+): Promise<void> {
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/room_studio_projects?on_conflict=user_id,client_project_id`,
+    {
+      method: "POST",
+      headers: {
+        ...headers(session.access_token),
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        client_project_id: STUDIO_PROJECT_ID,
+        project_name: project.projectName.slice(0, 60) || "Můj pokoj",
+        scene: project.scene,
+        updated_at: new Date().toISOString(),
+      }),
+    },
+  );
+  if (!response.ok) throw new Error("Cloudový návrh se nepodařilo uložit.");
+}
