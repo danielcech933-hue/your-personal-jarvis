@@ -3,6 +3,7 @@ import { createDefaultRoomOpenings, createRoomPerimeterWalls, studioWallLength, 
 
 export type StudioKind = FurnitureId | 'custom';
 export type StudioMaterial = 'standard' | 'wood' | 'metal' | 'glass';
+export type StudioFloorMaterial = 'oak' | 'tile' | 'concrete' | 'carpet';
 export type StudioPart = {
   shape: 'box' | 'sphere' | 'cylinder';
   x: number;
@@ -33,7 +34,7 @@ export type StudioObject = {
   depth: number;
   material: StudioMaterial;
 };
-export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[]; walls: StudioWall[]; openings: StudioOpening[]; projectName?: string; roomWidth?: number; roomDepth?: number };
+export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[]; walls: StudioWall[]; openings: StudioOpening[]; projectName?: string; roomWidth?: number; roomDepth?: number; floorMaterial?: StudioFloorMaterial; floorColor?: string };
 export const DEFAULT_STUDIO_ROOM_WIDTH = 6.4;
 export const DEFAULT_STUDIO_ROOM_DEPTH = 2.5;
 const KEY = 'jarvis.room.studio.v1';
@@ -46,7 +47,7 @@ export function createStudioObject(kind: FurnitureId, index: number): StudioObje
 
 export function initialStudio(): StudioLayout {
   const room = loadRoomLayout();
-  return { env: room.env, projectName: 'Můj pokoj', roomWidth: DEFAULT_STUDIO_ROOM_WIDTH, roomDepth: DEFAULT_STUDIO_ROOM_DEPTH, walls: createRoomPerimeterWalls(DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH), openings: createDefaultRoomOpenings(), objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => constrainObject({ ...createStudioObject(kind, i), ...room.items[kind] }, DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH)) };
+  return { env: room.env, projectName: 'Můj pokoj', roomWidth: DEFAULT_STUDIO_ROOM_WIDTH, roomDepth: DEFAULT_STUDIO_ROOM_DEPTH, floorMaterial: 'oak', floorColor: '#9b8064', walls: createRoomPerimeterWalls(DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH), openings: createDefaultRoomOpenings(), objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => constrainObject({ ...createStudioObject(kind, i), ...room.items[kind] }, DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH)) };
 }
 
 function isValidStudioPart(value: unknown): value is StudioPart {
@@ -92,6 +93,9 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
   const roomDepth = value.roomDepth === undefined ? DEFAULT_STUDIO_ROOM_DEPTH : value.roomDepth;
   if (typeof roomWidth !== 'number' || !Number.isFinite(roomWidth) || roomWidth < 4 || roomWidth > 12) return null;
   if (typeof roomDepth !== 'number' || !Number.isFinite(roomDepth) || roomDepth < 2.5 || roomDepth > 8) return null;
+  const floorMaterial = value.floorMaterial === undefined ? 'oak' : value.floorMaterial;
+  const floorColor = value.floorColor === undefined ? '#9b8064' : value.floorColor;
+  if (!['oak', 'tile', 'concrete', 'carpet'].includes(String(floorMaterial)) || !isHexColor(floorColor)) return null;
   const wallsValue = value.walls;
   let walls: StudioWall[];
   if (wallsValue === undefined) {
@@ -217,7 +221,7 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
   const projectName = typeof value.projectName === 'string' && value.projectName.trim()
     ? value.projectName.trim().slice(0, 60)
     : 'Můj pokoj';
-  return { env: value.env as RoomEnvironment, projectName, roomWidth, roomDepth, walls, openings, objects };
+  return { env: value.env as RoomEnvironment, projectName, roomWidth, roomDepth, floorMaterial: floorMaterial as StudioFloorMaterial, floorColor, walls, openings, objects };
 }
 
 export function loadStudio(): StudioLayout {
