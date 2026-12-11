@@ -67,6 +67,7 @@ export function RoomStudio() {
   const importInputRef = useRef<HTMLInputElement>(null);
   const renderCaptureRef = useRef<(() => void) | null>(null);
   const glbInputRef = useRef<HTMLInputElement>(null);
+  const archiveInputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
   const [notice, setNotice] = useState('');
   const [saved, setSaved] = useState(true);
