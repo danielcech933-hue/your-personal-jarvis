@@ -6,9 +6,14 @@ import { STUDIO_CATALOG, createCatalogObject } from './studio-catalog';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
 import { decodeStudioZip, encodeStudioZip, studioZipCrc32 } from './studio-archive';
 import type { FurnitureId } from './room-layout';
+import { createDefaultRoomOpenings, createRoomPerimeterWalls } from './studio-architecture';
 
 const base = (): StudioLayout => ({
   env: 'apartment',
+  roomWidth: 6.4,
+  roomDepth: 2.5,
+  walls: createRoomPerimeterWalls(6.4, 2.5),
+  openings: createDefaultRoomOpenings(),
   objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => createStudioObject(kind, i)),
 });
 
