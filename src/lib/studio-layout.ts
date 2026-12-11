@@ -142,11 +142,15 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
       const numbers = [raw.position, raw.width, raw.height, raw.sillHeight];
       if (!numbers.every(number => typeof number === 'number' && Number.isFinite(number))) return null;
       const wall = walls.find(item => item.id === raw.wallId)!;
+      const wallLength = studioWallLength(wall);
+      const openingCenter = Number(raw.position) * wallLength;
       if (Number(raw.position) < 0.05 || Number(raw.position) > 0.95
         || Number(raw.width) < 0.4 || Number(raw.width) > 2.4
-        || Number(raw.width) > studioWallLength(wall) - 0.2
+        || Number(raw.width) > wallLength - 0.2
+        || openingCenter - Number(raw.width) / 2 < 0.05
+        || openingCenter + Number(raw.width) / 2 > wallLength - 0.05
         || Number(raw.height) < 0.4 || Number(raw.height) > wall.height
-        || Number(raw.sillHeight) < 0 || Number(raw.sillHeight) > wall.height - 0.2
+        || Number(raw.sillHeight) < 0 || Number(raw.sillHeight) > wall.height - 0.4
         || Number(raw.sillHeight) + Number(raw.height) > wall.height + 0.001
         || (raw.type === 'door' && Number(raw.sillHeight) !== 0)) return null;
       const opening = {
