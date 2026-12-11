@@ -8,7 +8,7 @@ import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEn
 import { constrainObject, createStudioObject, initialStudio, loadStudio, parseStudioLayout, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
 import { deletePrivateStudioAsset, deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioAsset, loadPrivateStudioProject, savePrivateStudioProject, uploadPrivateStudioAsset, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
-import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib/studio-catalog';
+import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId, type StudioCatalogEntry } from '@/lib/studio-catalog';
 import { StudioPlanView, type StudioPlanTool } from './StudioPlanView';
 import { addStudioOpeningAtPoint, createStudioWall, resizeStudioPerimeterWalls, type StudioOpening, type StudioWall, type StudioPoint } from '@/lib/studio-architecture';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
@@ -67,6 +67,8 @@ export function RoomStudio() {
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [projectName, setProjectName] = useState('Můj pokoj');
   const [templateId, setTemplateId] = useState<StudioTemplateId>('living-room');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState<StudioCatalogEntry['category'] | 'all'>('all');
   const [historyVersion, setHistoryVersion] = useState(0);
   const historyRef = useRef<StudioLayout[]>([]);
   const redoRef = useRef<StudioLayout[]>([]);
@@ -915,6 +917,13 @@ export function RoomStudio() {
   const busy = status === 'submitted' || status === 'streaming';
   const selected = layout.objects.find(object => object.id === selectedId);
   const selectedWall = (layout.walls ?? []).find(wall => wall.id === selectedId);
+  const filteredCatalog = useMemo(() => {
+    const query = catalogSearch.trim().toLocaleLowerCase('cs-CZ');
+    return STUDIO_CATALOG.filter(entry =>
+      (catalogCategory === 'all' || entry.category === catalogCategory)
+      && (!query || entry.label.toLocaleLowerCase('cs-CZ').includes(query))
+    );
+  }, [catalogSearch, catalogCategory]);
   const selectedOpening = (layout.openings ?? []).find(opening => opening.id === selectedId);
   const canUndo = historyRef.current.length > 0;
   const canRedo = redoRef.current.length > 0;
@@ -982,10 +991,19 @@ export function RoomStudio() {
           })}
         </div>
         <div className="studio-section-title studio-catalog-heading">Katalog nábytku <span>{STUDIO_CATALOG.length}</span></div>
+        <div className="studio-catalog-filters">
+          <input type="search" value={catalogSearch} onChange={event => setCatalogSearch(event.currentTarget.value)} placeholder="Hledat nábytek…" aria-label="Hledat v katalogu nábytku" />
+          <select value={catalogCategory} onChange={event => setCatalogCategory(event.currentTarget.value as StudioCatalogEntry['category'] | 'all')} aria-label="Filtrovat kategorii nábytku">
+            <option value="all">Všechny kategorie</option>
+            <option value="Ložnice">Ložnice</option><option value="Obývací pokoj">Obývací pokoj</option>
+            <option value="Pracovna">Pracovna</option><option value="Dekorace">Dekorace</option>
+          </select>
+        </div>
         <div className="studio-catalog-items">
-          {STUDIO_CATALOG.map(entry => <Button key={entry.id} className="studio-catalog-item" variant="ghost" onClick={() => addCatalog(entry.id)}>
+          {filteredCatalog.map(entry => <Button key={entry.id} className="studio-catalog-item" variant="ghost" onClick={() => addCatalog(entry.id)}>
             <Cuboid /><span>{entry.label}</span><Plus size={13} />
           </Button>)}
+          {filteredCatalog.length === 0 && <div className="studio-catalog-empty">Nic jsme nenašli. Zkus jiný název nebo kategorii.</div>}
         </div>
         <div className="studio-template-panel">
           <div className="studio-section-title">Rychlý začátek <span>ŠABLONY</span></div>
