@@ -139,6 +139,10 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
   const openings: StudioOpening[] = [];
   if (openingsValue === undefined && value.walls === undefined) {
     openings.push(...createDefaultRoomOpenings());
+    for (const opening of openings) {
+      if (elementIds.has(opening.id)) return null;
+      elementIds.add(opening.id);
+    }
   } else if (openingsValue !== undefined) {
     if (!Array.isArray(openingsValue) || openingsValue.length > 100) return null;
     const openingIds = new Set<string>();
