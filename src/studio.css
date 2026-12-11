@@ -79,3 +79,17 @@
   .studio-toolbar button { min-width: 28px; }
   .studio-toolbar button[data-size="sm"] { padding-inline: 5px; }
 }
+
+
+/* Adjustable room dimensions */
+.studio-room-settings { padding: 18px 0 16px; border-top: 1px solid var(--border); }
+.studio-room-settings .studio-section-title { margin-bottom: 10px; }
+.studio-room-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.studio-room-dimensions input { height: 34px; padding: 6px 8px; font-variant-numeric: tabular-nums; }
+.studio-room-dimensions label { min-width: 0; }
+@media(max-width:700px) {
+  .studio-room-settings { padding: 10px 0; }
+  .studio-room-settings .studio-section-title { margin-bottom: 6px; }
+  .studio-room-dimensions { max-width: 280px; gap: 10px; }
+  .studio-room-dimensions input { height: 30px; margin-top: 4px; }
+}
