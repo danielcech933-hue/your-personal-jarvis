@@ -26,6 +26,15 @@ This is the working checklist for the standalone `/studio` interior-design works
 - [x] Add unit tests for catalog generation, project parsing, rejected invalid imports and export output.
 - [x] Keep the existing authenticated AI gateway and leave normal JARVIS chat untouched.
 
+## Implemented architecture workflow
+
+- [x] Add an editable four-wall room shell and persistent wall segments.
+- [x] Draw interior partition walls in 2D with 10 cm snapping and edit their endpoints, height, thickness, finish and color.
+- [x] Insert doors and windows into walls with real 3D openings, frames, glazing and door panels.
+- [x] Validate wall bounds, opening fit and overlap; keep architecture in undo/redo, local/cloud save, JSON/ZIP import/export, SVG/CSV and Blender GLB exports.
+- [x] Add an open-cutaway 3D view with an option to show the full shell; keep the original JARVIS room/chat unchanged.
+- [x] Document the workflow in `docs/STUDIO_ARCHITECTURE.md`.
+
 ## Still required before calling the product fully production-finished
 
 - [x] Add cloud save/load tied to the signed-in user, with an applied database migration and owner-only RLS policies; retain local autosave and JSON backup as fallback.
