@@ -25,7 +25,7 @@ export function StudioCanvas(props: Props) {
       const renderer = new T.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
-      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.toneMapping = T.ACESFilmicToneMapping; renderer.outputColorSpace = T.SRGBColorSpace;
       element.appendChild(renderer.domElement);
       const scene = new T.Scene(); scene.background = new T.Color(0x20242a);
       const camera = new T.PerspectiveCamera(42, 1, .1, 100);
@@ -84,7 +84,7 @@ export function StudioCanvas(props: Props) {
           }
         }
         scene.add(room);
-        const grid = new T.GridHelper(14,28,0x74857c,0x434a49); grid.position.y = .009; room.add(grid);
+        const grid = new T.GridHelper(7.2,36,0x74857c,0x434a49); grid.position.y = .009; room.add(grid);
         const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) : null;
         if (selected) { selection = new T.BoxHelper(selected,0x74e5ba); scene.add(selection); }
         render(); element.setAttribute('data-scene-ready','true');
