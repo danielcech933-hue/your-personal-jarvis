@@ -26,6 +26,7 @@ export function RoomStudio() {
   const historyRef = useRef<StudioLayout[]>([]);
   const redoRef = useRef<StudioLayout[]>([]);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const renderCaptureRef = useRef<(() => void) | null>(null);
   const glbInputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
   const [notice, setNotice] = useState('');
@@ -628,7 +629,7 @@ export function RoomStudio() {
 
       <section className="studio-viewport">
         {displayMode === '3d'
-          ? <StudioCanvas layout={layout} session={sessionRef.current} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
+          ? <StudioCanvas layout={layout} session={sessionRef.current} captureRef={renderCaptureRef} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))}
               snapToGrid={snapToGrid} mode={mode} view={view} />
           : <StudioPlanView layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject} snapToGrid={snapToGrid}
@@ -640,6 +641,7 @@ export function RoomStudio() {
           <Button variant="ghost" size="icon" aria-label="Zachytit mřížku 10 cm" title={snapToGrid ? 'Přichytávání k mřížce zapnuto' : 'Přichytávání k mřížce vypnuto'} onClick={() => setSnapToGrid(value => !value)}><Grid3X3 /></Button>
           <Button variant={displayMode === '3d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('3d')}>3D</Button>
           <Button variant={displayMode === '2d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('2d')}>2D</Button>
+          {displayMode === '3d' && <Button variant="ghost" size="icon" aria-label="Exportovat 3D pohled do PNG" title="Exportovat 3D pohled do PNG" onClick={() => renderCaptureRef.current?.()}><Download /></Button>}
           <Button variant="ghost" size="icon" aria-label="Výchozí kamera" title="Výchozí kamera" onClick={() => setView(value => value + 1)} disabled={displayMode !== '3d'}><RotateCcw /></Button>
         </div>
         <div className="studio-view-label"><span /> {displayMode === '3d' ? 'PERSPEKTIVA · 3D' : 'PŮDORYS · 2D'} <small>{String(layout.objects.length).padStart(2, '0')}</small></div>
