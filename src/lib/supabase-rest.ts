@@ -89,17 +89,39 @@ export { SUPABASE_URL, SUPABASE_KEY };
 
 
 export type PrivateStudioProject = {
+  client_project_id: string;
   project_name: string;
   scene: unknown;
   updated_at: string;
 };
 
-const STUDIO_PROJECT_ID = "main";
+export type StudioProjectSummary = {
+  client_project_id: string;
+  project_name: string;
+  updated_at: string;
+};
 
-export async function loadPrivateStudioProject(session: AuthSession): Promise<PrivateStudioProject | null> {
+export async function listPrivateStudioProjects(session: AuthSession): Promise<StudioProjectSummary[]> {
   const query = new URLSearchParams({
-    select: "project_name,scene,updated_at",
-    client_project_id: "eq." + STUDIO_PROJECT_ID,
+    select: "client_project_id,project_name,updated_at",
+    user_id: "eq." + session.user.id,
+    order: "updated_at.desc",
+    limit: "100",
+  });
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/room_studio_projects?${query.toString()}`, {
+    headers: headers(session.access_token),
+  });
+  if (!response.ok) throw new Error("Seznam projektů se nepodařilo načíst.");
+  return await response.json() as StudioProjectSummary[];
+}
+
+export async function loadPrivateStudioProject(
+  session: AuthSession,
+  projectId: string,
+): Promise<PrivateStudioProject | null> {
+  const query = new URLSearchParams({
+    select: "client_project_id,project_name,scene,updated_at",
+    client_project_id: "eq." + projectId,
     user_id: "eq." + session.user.id,
     limit: "1",
   });
@@ -113,8 +135,12 @@ export async function loadPrivateStudioProject(session: AuthSession): Promise<Pr
 
 export async function savePrivateStudioProject(
   session: AuthSession,
+  projectId: string,
   project: { projectName: string; scene: unknown },
 ): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(projectId)) {
+    throw new Error("Neplatný identifikátor projektu.");
+  }
   const currentSession = await ensureSession();
   if (!currentSession || currentSession.user.id !== session.user.id) {
     throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
@@ -128,7 +154,7 @@ export async function savePrivateStudioProject(
         Prefer: "resolution=merge-duplicates,return=minimal",
       },
       body: JSON.stringify({
-        client_project_id: STUDIO_PROJECT_ID,
+        client_project_id: projectId,
         project_name: project.projectName.slice(0, 60) || "Můj pokoj",
         scene: project.scene,
         updated_at: new Date().toISOString(),
@@ -136,4 +162,107 @@ export async function savePrivateStudioProject(
     },
   );
   if (!response.ok) throw new Error("Cloudový návrh se nepodařilo uložit.");
+}
+
+export async function deletePrivateStudioProject(session: AuthSession, projectId: string): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(projectId)) {
+    throw new Error("Neplatný identifikátor projektu.");
+  }
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
+  const query = new URLSearchParams({
+    client_project_id: "eq." + projectId,
+    user_id: "eq." + session.user.id,
+  });
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/room_studio_projects?${query.toString()}`, {
+    method: "DELETE",
+    headers: { ...headers(currentSession.access_token), Prefer: "return=minimal" },
+  });
+  if (!response.ok) throw new Error("Projekt se nepodařilo odstranit.");
+}
+
+const STUDIO_MODELS_BUCKET = "room-studio-models";
+
+function encodeStoragePath(path: string) {
+  return path.split("/").map(segment => encodeURIComponent(segment)).join("/");
+}
+
+function validateStudioAssetPath(path: string, ownerId: string) {
+  return path.length <= 160
+    && path.startsWith(ownerId + "/")
+    && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.glb$/i.test(path);
+}
+
+export async function uploadPrivateStudioAsset(
+  session: AuthSession,
+  path: string,
+  file: File,
+): Promise<void> {
+  if (!validateStudioAssetPath(path, session.user.id)) {
+    throw new Error("Neplatná cesta 3D modelu.");
+  }
+  if (file.size < 12 || file.size > 10 * 1024 * 1024) {
+    throw new Error("3D model musí mít velikost do 10 MB.");
+  }
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
+  const response = await fetch(
+    `${SUPABASE_URL}/storage/v1/object/${STUDIO_MODELS_BUCKET}/${encodeStoragePath(path)}`,
+    {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: "Bearer " + currentSession.access_token,
+        "Content-Type": "model/gltf-binary",
+        "x-upsert": "false",
+      },
+      body: file,
+    },
+  );
+  if (!response.ok) throw new Error("Soukromé uložení 3D modelu se nepodařilo.");
+}
+
+export async function loadPrivateStudioAsset(session: AuthSession, path: string): Promise<ArrayBuffer> {
+  if (!validateStudioAssetPath(path, session.user.id)) {
+    throw new Error("Neplatná cesta 3D modelu.");
+  }
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
+  const response = await fetch(
+    `${SUPABASE_URL}/storage/v1/object/authenticated/${STUDIO_MODELS_BUCKET}/${encodeStoragePath(path)}`,
+    {
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: "Bearer " + currentSession.access_token,
+      },
+    },
+  );
+  if (!response.ok) throw new Error("3D model se nepodařilo načíst z privátního úložiště.");
+  return await response.arrayBuffer();
+}
+
+export async function deletePrivateStudioAsset(session: AuthSession, path: string): Promise<void> {
+  if (!validateStudioAssetPath(path, session.user.id)) {
+    throw new Error("Neplatná cesta 3D modelu.");
+  }
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${STUDIO_MODELS_BUCKET}`, {
+    method: "DELETE",
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: "Bearer " + currentSession.access_token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ prefixes: [path] }),
+  });
+  if (!response.ok) throw new Error("3D model se nepodařilo odstranit z úložiště.");
 }

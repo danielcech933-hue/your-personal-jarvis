@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useChat } from '@ai-sdk/react';
-import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload } from 'lucide-react';
+import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, FileUp, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload, FolderPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
 import { constrainObject, createStudioObject, initialStudio, loadStudio, parseStudioLayout, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
-import { ensureSession, loadPrivateStudioProject, savePrivateStudioProject, type AuthSession } from '@/lib/supabase-rest';
+import { deletePrivateStudioAsset, deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioProject, savePrivateStudioProject, uploadPrivateStudioAsset, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
 import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib/studio-catalog';
 import { StudioPlanView } from './StudioPlanView';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
@@ -26,12 +26,17 @@ export function RoomStudio() {
   const historyRef = useRef<StudioLayout[]>([]);
   const redoRef = useRef<StudioLayout[]>([]);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const renderCaptureRef = useRef<(() => void) | null>(null);
+  const glbInputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
   const [notice, setNotice] = useState('');
   const [saved, setSaved] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<'checking' | 'saving' | 'saved' | 'local' | 'error'>('checking');
+  const [cloudProjects, setCloudProjects] = useState<StudioProjectSummary[]>([]);
+  const [cloudProjectId, setCloudProjectId] = useState('main');
+  const [projectBusy, setProjectBusy] = useState(false);
   const cloudSaveVersionRef = useRef(0);
   const sessionRef = useRef<AuthSession | null>(null);
   const appliedToolsRef = useRef<Set<string>>(new Set());
@@ -48,24 +53,36 @@ export function RoomStudio() {
       let startingLayout = local;
       let startingSelection = local.objects[0]?.id ?? null;
       let nextCloudStatus: typeof cloudStatus = 'local';
+      let startingProjectId = 'main';
+      let startingProjects: StudioProjectSummary[] = [];
       try {
         const session = await ensureSession();
         if (!active) return;
         sessionRef.current = session;
         if (session) {
           try {
-            const remote = await loadPrivateStudioProject(session);
+            startingProjects = await listPrivateStudioProjects(session);
             if (!active) return;
-            if (remote) {
-              const parsed = parseStudioLayout(remote.scene);
-              if (!parsed) throw new Error('Cloudový návrh obsahuje neplatná data.');
-              startingLayout = { ...parsed, projectName: remote.project_name };
-              startingSelection = startingLayout.objects[0]?.id ?? null;
-            } else {
-              await savePrivateStudioProject(session, {
+            if (startingProjects.length === 0) {
+              await savePrivateStudioProject(session, 'main', {
                 projectName: local.projectName ?? 'Můj pokoj',
                 scene: local,
               });
+              startingProjects = [{
+                client_project_id: 'main',
+                project_name: local.projectName ?? 'Můj pokoj',
+                updated_at: new Date().toISOString(),
+              }];
+            }
+            const preferred = startingProjects.find(project => project.client_project_id === 'main') ?? startingProjects[0]!;
+            startingProjectId = preferred.client_project_id;
+            const remote = await loadPrivateStudioProject(session, startingProjectId);
+            if (!active) return;
+            if (remote) {
+              const parsed = parseStudioLayout(remote.scene, session.user.id);
+              if (!parsed) throw new Error('Cloudový návrh obsahuje neplatná data.');
+              startingLayout = { ...parsed, projectName: remote.project_name };
+              startingSelection = startingLayout.objects[0]?.id ?? null;
             }
             nextCloudStatus = 'saved';
           } catch {
@@ -80,6 +97,8 @@ export function RoomStudio() {
       setLayout(startingLayout);
       setProjectName(startingLayout.projectName ?? 'Můj pokoj');
       setSelectedId(startingSelection);
+      setCloudProjectId(startingProjectId);
+      setCloudProjects(startingProjects);
       setSaved(saveStudio(startingLayout));
       setCloudStatus(nextCloudStatus);
       setSessionReady(true);
@@ -93,20 +112,145 @@ export function RoomStudio() {
     if (!cloudReady || !session) return;
     const version = ++cloudSaveVersionRef.current;
     const snapshot = layout;
+    const projectId = cloudProjectId;
     const timeout = window.setTimeout(() => {
       if (version !== cloudSaveVersionRef.current) return;
       setCloudStatus('saving');
-      void savePrivateStudioProject(session, {
+      void savePrivateStudioProject(session, projectId, {
         projectName: snapshot.projectName ?? projectName,
         scene: snapshot,
       }).then(() => {
-        if (version === cloudSaveVersionRef.current) setCloudStatus('saved');
+        if (version === cloudSaveVersionRef.current) {
+          setCloudStatus('saved');
+          setCloudProjects(projects => projects.map(project => project.client_project_id === projectId
+            ? { ...project, project_name: snapshot.projectName ?? projectName, updated_at: new Date().toISOString() }
+            : project));
+        }
       }).catch(() => {
         if (version === cloudSaveVersionRef.current) setCloudStatus('error');
       });
     }, 700);
     return () => window.clearTimeout(timeout);
-  }, [layout, cloudReady]);
+  }, [layout, cloudReady, cloudProjectId]);
+
+  const selectCloudProject = async (projectId: string) => {
+    const session = sessionRef.current;
+    if (!session || projectId === cloudProjectId || projectBusy) return;
+    setProjectBusy(true);
+    setCloudReady(false);
+    ++cloudSaveVersionRef.current;
+    try {
+      const remote = await loadPrivateStudioProject(session, projectId);
+      if (!remote) throw new Error('Projekt v cloudu nebyl nalezen.');
+      const parsed = parseStudioLayout(remote.scene, session.user.id);
+      if (!parsed) throw new Error('Projekt obsahuje neplatná data.');
+      const next = { ...parsed, projectName: remote.project_name };
+      const nextSelected = next.objects[0]?.id ?? null;
+      historyRef.current = [];
+      redoRef.current = [];
+      currentRef.current = { layout: next, selectedId: nextSelected };
+      setLayout(next);
+      setProjectName(next.projectName ?? 'Můj pokoj');
+      setSelectedId(nextSelected);
+      setCloudProjectId(projectId);
+      setSaved(saveStudio(next));
+      setCloudStatus('saved');
+      setCloudReady(true);
+      setNotice('Načetl se vybraný projekt.');
+    } catch (error) {
+      setCloudStatus('error');
+      setCloudReady(true);
+      setNotice(error instanceof Error ? error.message : 'Projekt se nepodařilo načíst.');
+    } finally {
+      setProjectBusy(false);
+    }
+  };
+
+  const createCloudProject = async () => {
+    const session = sessionRef.current;
+    if (!session || projectBusy) return;
+    setProjectBusy(true);
+    setCloudReady(false);
+    ++cloudSaveVersionRef.current;
+    try {
+      const id = 'project-' + crypto.randomUUID();
+      const next: StudioLayout = { ...initialStudio(), projectName: 'Nový projekt' };
+      await savePrivateStudioProject(session, id, { projectName: 'Nový projekt', scene: next });
+      const summary: StudioProjectSummary = {
+        client_project_id: id,
+        project_name: 'Nový projekt',
+        updated_at: new Date().toISOString(),
+      };
+      historyRef.current = [];
+      redoRef.current = [];
+      currentRef.current = { layout: next, selectedId: next.objects[0]?.id ?? null };
+      setLayout(next);
+      setProjectName('Nový projekt');
+      setSelectedId(next.objects[0]?.id ?? null);
+      setCloudProjectId(id);
+      setCloudProjects(projects => [summary, ...projects]);
+      setSaved(saveStudio(next));
+      setCloudStatus('saved');
+      setCloudReady(true);
+      setNotice('Nový cloudový projekt byl vytvořen.');
+    } catch (error) {
+      setCloudStatus('error');
+      setCloudReady(true);
+      setNotice(error instanceof Error ? error.message : 'Nový projekt se nepodařilo vytvořit.');
+    } finally {
+      setProjectBusy(false);
+    }
+  };
+
+  const removeCloudProject = async () => {
+    const session = sessionRef.current;
+    if (!session || projectBusy || cloudProjects.length <= 1) return;
+    const confirmed = window.confirm('Opravdu chceš odstranit tento projekt z cloudu? Tuto akci nelze vrátit.');
+    if (!confirmed) return;
+    const deletingId = cloudProjectId;
+    const remaining = cloudProjects.filter(project => project.client_project_id !== deletingId);
+    setProjectBusy(true);
+    setCloudReady(false);
+    ++cloudSaveVersionRef.current;
+    try {
+      const remainingScenes = await Promise.all(remaining.map(async project => {
+        const remote = await loadPrivateStudioProject(session, project.client_project_id);
+        if (!remote) throw new Error('Další projekt se nepodařilo načíst.');
+        const parsed = parseStudioLayout(remote.scene, session.user.id);
+        if (!parsed) throw new Error('Další projekt obsahuje neplatná data.');
+        return { project, remote, parsed };
+      }));
+      const stillUsedAssets = new Set(remainingScenes.flatMap(item => item.parsed.objects.flatMap(object => object.assetPath ? [object.assetPath] : [])));
+      const assetsToClean = currentRef.current.layout.objects
+        .flatMap(object => object.assetPath ? [object.assetPath] : [])
+        .filter(path => !stillUsedAssets.has(path));
+      await deletePrivateStudioProject(session, deletingId);
+      await Promise.allSettled([...new Set(assetsToClean)].map(path => deletePrivateStudioAsset(session, path)));
+      setCloudProjects(remaining);
+      const nextProject = remainingScenes[0]!.project;
+      const remote = remainingScenes[0]!.remote;
+      const parsed = remainingScenes[0]!.parsed;
+      const next: StudioLayout = { ...parsed, projectName: remote.project_name };
+      const nextSelected = next.objects[0]?.id ?? null;
+      historyRef.current = [];
+      redoRef.current = [];
+      currentRef.current = { layout: next, selectedId: nextSelected };
+      setLayout(next);
+      setProjectName(next.projectName ?? 'Můj pokoj');
+      setSelectedId(nextSelected);
+      setCloudProjectId(nextProject.client_project_id);
+      setSaved(saveStudio(next));
+      setCloudStatus('saved');
+      setCloudReady(true);
+      setNotice('Projekt byl odstraněn.');
+    } catch (error) {
+      setCloudStatus('error');
+      setCloudReady(true);
+      setNotice(error instanceof Error ? error.message : 'Projekt se nepodařilo odstranit.');
+    } finally {
+      setProjectBusy(false);
+    }
+  };
 
   const pushHistory = (snapshot: StudioLayout) => {
     historyRef.current = [...historyRef.current.slice(-49), snapshot];
@@ -220,13 +364,86 @@ export function RoomStudio() {
   const exportPlan = () => exportFile('room-ai-studio-pudorys.svg', buildStudioPlanSvg(layout), 'image/svg+xml;charset=utf-8');
   const exportInventory = () => exportFile('room-ai-studio-nabytek.csv', buildStudioInventoryCsv(layout), 'text/csv;charset=utf-8');
 
+  const importGlbModel = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    const session = sessionRef.current;
+    if (!session) {
+      setNotice('Pro import 3D modelů se nejprve přihlas ke svému účtu JARVIS.');
+      return;
+    }
+    try {
+      if (!file.name.toLowerCase().endsWith('.glb')) throw new Error('Zatím podporuji pouze soubory .glb.');
+      if (file.size < 12 || file.size > 10 * 1024 * 1024) throw new Error('Soubor musí mít velikost do 10 MB.');
+      const buffer = await file.arrayBuffer();
+      const header = new DataView(buffer);
+      if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== buffer.byteLength) {
+        throw new Error('Soubor není platný binární glTF 2.0 (.glb).');
+      }
+      const T = await import('three');
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+      const loader = new GLTFLoader();
+      const gltf = await loader.parseAsync(buffer.slice(0), '');
+      let meshCount = 0;
+      let vertexCount = 0;
+      gltf.scene.traverse(node => {
+        if ((node as typeof node & { isMesh?: boolean }).isMesh) {
+          meshCount += 1;
+          const geometry = (node as typeof node & { geometry?: { attributes?: { position?: { count: number } } } }).geometry;
+          vertexCount += geometry?.attributes?.position?.count ?? 0;
+        }
+      });
+      const bounds = new T.Box3().setFromObject(gltf.scene);
+      const size = bounds.getSize(new T.Vector3());
+      if (meshCount < 1 || meshCount > 300 || vertexCount > 1_500_000 || bounds.isEmpty()
+        || ![size.x, size.y, size.z].every(value => Number.isFinite(value) && value >= 0)) {
+        throw new Error('Model překračuje bezpečné limity geometrie nebo neobsahuje platný 3D mesh.');
+      }
+      gltf.scene.traverse(node => {
+        const mesh = node as typeof node & { geometry?: { dispose?: () => void }; material?: { dispose?: () => void } | Array<{ dispose?: () => void }> };
+        mesh.geometry?.dispose?.();
+        if (Array.isArray(mesh.material)) mesh.material.forEach(material => material.dispose?.());
+        else mesh.material?.dispose?.();
+      });
+      const assetId = crypto.randomUUID();
+      const assetPath = session.user.id + '/' + assetId + '.glb';
+      await uploadPrivateStudioAsset(session, assetPath, file);
+      const name = file.name.replace(/\.glb$/i, '').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 60) || 'Vlastní 3D model';
+      const current = currentRef.current.layout;
+      const selectedObject = current.objects.find(object => object.id === currentRef.current.selectedId);
+      const object = constrainObject({
+        id: 'glb-' + assetId,
+        kind: 'custom',
+        name,
+        assetPath,
+        x: selectedObject ? selectedObject.x + 0.9 : 0,
+        z: selectedObject?.z ?? 0,
+        rot: 0,
+        color: '#b7c4bd',
+        variant: 'glb',
+        width: 1,
+        height: 1,
+        depth: 1,
+        material: 'standard',
+      }, current.roomWidth, current.roomDepth);
+      const next = { ...current, objects: [...current.objects, object] };
+      commit(next);
+      currentRef.current = { layout: next, selectedId: object.id };
+      setSelectedId(object.id);
+      setNotice('3D model byl bezpečně uložen do soukromého úložiště a přidán do místnosti.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '3D model se nepodařilo importovat.');
+    }
+  };
+
   const importProject = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
     try {
       if (file.size > 2_000_000) throw new Error('Soubor je příliš velký (maximum 2 MB).');
-      const parsed = parseStudioLayout(JSON.parse(await file.text()) as unknown);
+      const parsed = parseStudioLayout(JSON.parse(await file.text()) as unknown, sessionRef.current?.user.id);
       if (!parsed) throw new Error('Soubor nemá platnou strukturu ROOM AI STUDIO.');
       const imported = { ...parsed, projectName: parsed.projectName ?? file.name.replace(/\.json$/i, '').slice(0, 60) };
       commit(imported);
@@ -335,18 +552,31 @@ export function RoomStudio() {
   return <main className="room-studio">
     <header className="studio-header">
       <div className="studio-brand"><Cuboid /><div><h1>ROOM AI <span>STUDIO</span></h1><small>AI INTERIOR WORKSPACE</small></div></div>
-      <label className="studio-project-name"><span>NÁZEV PROJEKTU</span><input maxLength={60} value={projectName} onChange={event => {
-        const value = event.target.value;
-        setProjectName(value);
-        commit({ ...currentRef.current.layout, projectName: value });
-      }} aria-label="Název projektu" /></label>
+      <div className="studio-project-controls">
+        <label className="studio-project-name"><span>NÁZEV PROJEKTU</span><input maxLength={60} value={projectName} onChange={event => {
+          const value = event.target.value;
+          setProjectName(value);
+          commit({ ...currentRef.current.layout, projectName: value });
+        }} aria-label="Název projektu" /></label>
+        {sessionRef.current && <div className="studio-project-select">
+          <label><span>CLOUD PROJEKT</span>
+            <select value={cloudProjectId} disabled={projectBusy} onChange={event => void selectCloudProject(event.currentTarget.value)}>
+              {cloudProjects.map(project => <option key={project.client_project_id} value={project.client_project_id}>{project.project_name}</option>)}
+            </select>
+          </label>
+          <Button size="icon" variant="ghost" disabled={projectBusy} onClick={() => void createCloudProject()} title="Vytvořit nový cloudový projekt" aria-label="Nový cloudový projekt"><FolderPlus /></Button>
+          <Button size="icon" variant="ghost" disabled={projectBusy || cloudProjects.length <= 1} onClick={() => void removeCloudProject()} title="Odstranit aktuální cloudový projekt" aria-label="Odstranit cloudový projekt"><Trash2 /></Button>
+        </div>}
+      </div>
       <div className="studio-header-actions">
         <Button size="icon" variant="ghost" disabled={!canUndo} onClick={undo} title="Zpět (Ctrl+Z)" aria-label="Zpět"><Undo2 /></Button>
         <Button size="icon" variant="ghost" disabled={!canRedo} onClick={redo} title="Vpřed (Ctrl+Shift+Z)" aria-label="Vpřed"><Redo2 /></Button>
         <Button size="icon" variant="ghost" disabled={!selected} onClick={duplicateSelected} title="Duplikovat vybraný objekt" aria-label="Duplikovat objekt"><Copy /></Button>
         <Button size="icon" variant="ghost" onClick={exportProject} title="Exportovat návrh JSON" aria-label="Exportovat JSON"><Download /></Button>
         <Button size="icon" variant="ghost" onClick={() => importInputRef.current?.click()} title="Importovat návrh JSON" aria-label="Importovat JSON"><Upload /></Button>
+        <Button size="icon" variant="ghost" disabled={!sessionRef.current || projectBusy} onClick={() => glbInputRef.current?.click()} title="Importovat 3D model GLB" aria-label="Importovat 3D model"><FileUp /></Button>
         <input ref={importInputRef} className="studio-hidden-input" type="file" accept=".json,application/json" onChange={event => void importProject(event)} />
+        <input ref={glbInputRef} className="studio-hidden-input" type="file" accept=".glb,model/gltf-binary" onChange={event => void importGlbModel(event)} />
       </div>
       <span className="studio-save" title={cloudStatus === 'error' ? 'Cloud není dostupný; lokální záloha v tomto prohlížeči je zachována.' : undefined}>
         <Check size={14} />
@@ -399,7 +629,7 @@ export function RoomStudio() {
 
       <section className="studio-viewport">
         {displayMode === '3d'
-          ? <StudioCanvas layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
+          ? <StudioCanvas layout={layout} session={sessionRef.current} captureRef={renderCaptureRef} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))}
               snapToGrid={snapToGrid} mode={mode} view={view} />
           : <StudioPlanView layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject} snapToGrid={snapToGrid}
@@ -411,6 +641,7 @@ export function RoomStudio() {
           <Button variant="ghost" size="icon" aria-label="Zachytit mřížku 10 cm" title={snapToGrid ? 'Přichytávání k mřížce zapnuto' : 'Přichytávání k mřížce vypnuto'} onClick={() => setSnapToGrid(value => !value)}><Grid3X3 /></Button>
           <Button variant={displayMode === '3d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('3d')}>3D</Button>
           <Button variant={displayMode === '2d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('2d')}>2D</Button>
+          {displayMode === '3d' && <Button variant="ghost" size="icon" aria-label="Exportovat 3D pohled do PNG" title="Exportovat 3D pohled do PNG" onClick={() => renderCaptureRef.current?.()}><Download /></Button>}
           <Button variant="ghost" size="icon" aria-label="Výchozí kamera" title="Výchozí kamera" onClick={() => setView(value => value + 1)} disabled={displayMode !== '3d'}><RotateCcw /></Button>
         </div>
         <div className="studio-view-label"><span /> {displayMode === '3d' ? 'PERSPEKTIVA · 3D' : 'PŮDORYS · 2D'} <small>{String(layout.objects.length).padStart(2, '0')}</small></div>

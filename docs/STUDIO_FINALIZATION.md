@@ -29,8 +29,10 @@ This is the working checklist for the standalone `/studio` interior-design works
 ## Still required before calling the product fully production-finished
 
 - [x] Add cloud save/load tied to the signed-in user, with an applied database migration and owner-only RLS policies; retain local autosave and JSON backup as fallback.
-- [ ] Add a multi-project manager (the current cloud storage keeps one primary project per user; JSON export/import supports additional separate copies).
-- [ ] Add supported GLB/GLTF import with size limits, geometry validation, material cleanup, local persistence and export preservation.
+- [x] Add private cloud project manager: create, switch, rename and delete projects per signed-in user.
+- [x] Add private GLB 2.0 import with 10 MB limit, validation of mesh/vertex counts, private owner-folder storage, and Three.js rendering.
+- [x] Add a cloud project manager with create, switch, rename and delete flows. Each project is scoped to the signed-in owner by RLS; older primary project IDs remain supported.
+- [ ] Add GLB bundle export with embedded assets so a downloaded project file is fully portable outside the original account.
 - [ ] Add a true photo-realistic render pipeline. Three.js viewport shading is not equivalent to an offline/cloud photorealistic renderer.
 - [ ] Run hands-on browser QA in desktop and mobile browsers, including real auth, AI tool execution, reload persistence, import/export and WebGL loss/recovery.
 - [ ] Validate accessibility and keyboard navigation with a screen reader and test performance with a large scene.

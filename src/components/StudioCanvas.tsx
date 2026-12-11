@@ -4,8 +4,9 @@ import { presetLayout, type FurnitureId } from '@/lib/room-layout';
 import { buildCustomStudioModel } from '@/lib/studio-geometry';
 import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
+import { loadPrivateStudioAsset, type AuthSession } from '@/lib/supabase-rest';
 
-type Props = { layout: StudioLayout; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
@@ -17,15 +18,15 @@ export function StudioCanvas(props: Props) {
   useEffect(() => {
     const candidate = host.current; if (!candidate) return;
     const element: HTMLDivElement = candidate;
-    let disposed = false; let cleanup = () => {};
+    let disposed = false; let rebuildVersion = 0; let cleanup = () => {};
     void (async () => {
       const T = await import('three');
       const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (disposed) return;
-      const renderer = new T.WebGLRenderer({ antialias: true });
+      const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
-      renderer.toneMapping = T.ACESFilmicToneMapping; renderer.outputColorSpace = T.SRGBColorSpace;
+      renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.outputColorSpace = T.SRGBColorSpace;
       element.appendChild(renderer.domElement);
       const scene = new T.Scene(); scene.background = new T.Color(0x20242a);
       const camera = new T.PerspectiveCamera(42, 1, .1, 100);
@@ -35,13 +36,30 @@ export function StudioCanvas(props: Props) {
       scene.add(new T.HemisphereLight(0xe6efff, 0x77716a, 2.5));
       const light = new T.DirectionalLight(0xffefd8, 3); light.position.set(2,7,4); light.castShadow = true; light.shadow.mapSize.set(1024,1024); light.shadow.camera.left = -8; light.shadow.camera.right = 8; light.shadow.camera.top = 8; light.shadow.camera.bottom = -8; scene.add(light);
       let room: Three.Group | null = null;
-      let selection: Three.BoxHelper | null = null;
+      const selectionRef: { current: Three.BoxHelper | null } = { current: null };
       const objects = new Map<string, Three.Object3D>();
       const disposeTree = (root: Three.Object3D) => root.traverse(node => { if (node instanceof T.Mesh) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
       function render() { if (!disposed) renderer.render(scene, camera); }
+      latest.current.captureRef.current = () => {
+        render();
+        renderer.domElement.toBlob(blob => {
+          if (!blob || disposed) return;
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          const fileName = (latest.current.layout.projectName ?? 'room-ai-studio')
+            .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+          anchor.href = url;
+          anchor.download = (fileName || 'room-ai-studio') + '-3d.png';
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+        }, 'image/png');
+      };
       function rebuild() {
+        const version = ++rebuildVersion;
         if (room) { scene.remove(room); disposeTree(room); }
-        if (selection) { scene.remove(selection); selection.geometry.dispose(); selection.material.dispose(); selection = null; }
+        if (selectionRef.current) { scene.remove(selectionRef.current); selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); selectionRef.current = null; }
         objects.clear();
         const layout = latest.current.layout;
         const dimensions = { width: layout.roomWidth ?? 6.4, depth: layout.roomDepth ?? 2.5 };
@@ -51,7 +69,13 @@ export function StudioCanvas(props: Props) {
         if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
         for (const object of layout.objects) {
           let model: Three.Object3D | undefined;
-          if (object.kind === 'custom') {
+          if (object.kind === 'custom' && object.assetPath) {
+            model = new T.Group();
+            model.position.set(object.x, 0, object.z);
+            model.rotation.y = object.rot;
+            model.scale.set(object.width, object.height, object.depth);
+            model.userData['studioId'] = object.id;
+          } else if (object.kind === 'custom') {
             model = buildCustomStudioModel(T, object.parts ?? []) as Three.Group;
             model.position.set(object.x, 0, object.z);
             model.rotation.y = object.rot;
@@ -82,13 +106,65 @@ export function StudioCanvas(props: Props) {
             model.traverse(child => { child.userData['studioId'] = object.id; });
             room.add(model);
             objects.set(object.id, model);
+            if (object.assetPath && latest.current.session) {
+              const modelGroup = model;
+              const authSession = latest.current.session;
+              void (async () => {
+                try {
+                  const data = await loadPrivateStudioAsset(authSession, object.assetPath!);
+                  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+                  const gltf = await new GLTFLoader().parseAsync(data, '');
+                  if (disposed || version !== rebuildVersion || room === null) {
+                    gltf.scene.traverse(node => {
+                      const mesh = node as typeof node & { geometry?: { dispose?: () => void }; material?: { dispose?: () => void } | Array<{ dispose?: () => void }> };
+                      mesh.geometry?.dispose?.();
+                      if (Array.isArray(mesh.material)) mesh.material.forEach(material => material.dispose?.());
+                      else mesh.material?.dispose?.();
+                    });
+                    return;
+                  }
+                  const bounds = new T.Box3().setFromObject(gltf.scene);
+                  const size = bounds.getSize(new T.Vector3());
+                  const maxDimension = Math.max(size.x, size.y, size.z);
+                  if (!Number.isFinite(maxDimension) || maxDimension <= 0) throw new Error('Model má neplatné rozměry.');
+                  const uniformScale = 1 / maxDimension;
+                  const center = bounds.getCenter(new T.Vector3());
+                  gltf.scene.scale.setScalar(uniformScale);
+                  gltf.scene.position.set(-center.x * uniformScale, -bounds.min.y * uniformScale, -center.z * uniformScale);
+                  gltf.scene.traverse(node => {
+                    node.userData['studioId'] = object.id;
+                    const mesh = node as typeof node & { isMesh?: boolean; castShadow?: boolean; receiveShadow?: boolean; material?: any };
+                    if (!mesh.isMesh) return;
+                    mesh.castShadow = true;
+                    mesh.receiveShadow = true;
+                    if (object.color && object.color !== '#ffffff' && mesh.material) {
+                      const originalWasArray = Array.isArray(mesh.material);
+                      const materials = originalWasArray ? mesh.material : [mesh.material];
+                      const tinted = materials.map((material: any) => {
+                        const clone = material.clone();
+                        if (clone.color) clone.color.multiply(new T.Color(object.color));
+                        return clone;
+                      });
+                      mesh.material = originalWasArray ? tinted : tinted[0];
+                    }
+                  });
+                  modelGroup.add(gltf.scene);
+                  selectionRef.current?.update();
+                  render();
+                } catch (error) {
+                  if (!disposed && version === rebuildVersion) {
+                    setError(error instanceof Error ? 'Model „' + (object.name ?? '3D model') + '“ se nepodařilo načíst: ' + error.message : '3D model se nepodařilo načíst.');
+                  }
+                }
+              })();
+            }
           }
         }
         scene.add(room);
         const gridSize = Math.max(dimensions.width, dimensions.depth) + 0.8;
         const grid = new T.GridHelper(gridSize, Math.round(gridSize * 5), 0x74857c, 0x434a49); grid.position.y = .009; room.add(grid);
         const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) : null;
-        if (selected) { selection = new T.BoxHelper(selected,0x74e5ba); scene.add(selection); }
+        if (selected) { selectionRef.current = new T.BoxHelper(selected,0x74e5ba); scene.add(selectionRef.current); }
         render(); element.setAttribute('data-scene-ready','true');
       }
       const resize = () => { const { width, height } = element.getBoundingClientRect(); if (!width || !height) return; camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width,height); render(); };
@@ -112,7 +188,7 @@ export function StudioCanvas(props: Props) {
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
       resize(); resetCamera(); rebuild();
-      cleanup = () => { observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selection) { selection.geometry.dispose(); selection.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
     })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
     return () => { disposed = true; cleanup(); };
   }, []);
