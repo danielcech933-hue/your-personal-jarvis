@@ -172,6 +172,17 @@ describe('AI architektonické akce', () => {
     assert.equal(removed?.layout.openings.some(item => item.id === opening.id), false);
   });
 
+  test('AI změní druh podlahy a její odstín bez změny stavby', () => {
+    const layout = base();
+    const result = applyStudioAction(layout, {
+      operation: 'floor_style', floorMaterial: 'tile', floorColor: '#dedbd2',
+    }, null);
+    assert.equal(result?.layout.floorMaterial, 'tile');
+    assert.equal(result?.layout.floorColor, '#dedbd2');
+    assert.equal(result?.layout.walls.length, layout.walls.length);
+    assert.equal(applyStudioAction(layout, { operation: 'floor_style' }, null), null);
+  });
+
   test('AI změní rozměry místnosti bez ztráty příček a omezí nábytek', () => {
     const layout = base();
     const partition = { ...layout.walls[0]!, id: 'wall-custom-0', start: { x: -1, z: 0 }, end: { x: 1, z: 0 } };
@@ -320,11 +331,15 @@ describe('Katalog, import a export návrhu', () => {
     assert.equal(parseStudioLayout({ env: 'apartment', roomWidth: 6, roomDepth: 8.1, objects: [] }), null);
   });
 
-  test('starší návrhy bez rozměrů zachovají výchozí půdorys', () => {
+  test('starší návrhy bez rozměrů a materiálu podlahy zachovají výchozí půdorys', () => {
     const imported = parseStudioLayout({ env: 'apartment', objects: [] });
     assert.ok(imported);
     assert.equal(imported.roomWidth, 6.4);
     assert.equal(imported.roomDepth, 2.5);
+    assert.equal(imported.floorMaterial, 'oak');
+    assert.equal(imported.floorColor, '#9b8064');
+    assert.equal(parseStudioLayout({ env: 'apartment', floorMaterial: 'unknown', objects: [] }), null);
+    assert.equal(parseStudioLayout({ env: 'apartment', floorColor: 'red', objects: [] }), null);
   });
 
   test('import odmítne duplicitní ID, překročení limitu a vadnou geometrii', () => {
