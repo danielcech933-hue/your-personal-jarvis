@@ -167,14 +167,31 @@ export function StudioPlanView({
       <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
         stroke="#222a2b" strokeWidth={wall.thickness * metresToPixels + 3} strokeLinecap="butt" />
       {opening.type === 'window'
-        ? <g>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={isSelected ? '#91dcb9' : '#9cd8ef'} strokeWidth={isSelected ? 5 : 3} />
-            <line x1={a.x} y1={a.y - 3} x2={b.x} y2={b.y - 3} stroke="#9cd8ef" strokeWidth="1" />
-          </g>
-        : <g>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={isSelected ? '#91dcb9' : '#d9c2a3'} strokeWidth={isSelected ? 4 : 2} />
-            <circle cx={a.x} cy={a.y} r="3" fill="#d9c2a3" />
-          </g>}
+        ? (() => {
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const segment = Math.max(1, Math.hypot(dx, dy));
+            const nx = -dy / segment * 3;
+            const ny = dx / segment * 3;
+            return <g>
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                stroke={isSelected ? '#91dcb9' : '#9cd8ef'} strokeWidth={isSelected ? 5 : 3} />
+              <line x1={a.x + nx} y1={a.y + ny} x2={b.x + nx} y2={b.y + ny} stroke="#9cd8ef" strokeWidth="1" />
+            </g>;
+          })()
+        : (() => {
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const radius = Math.max(1, Math.hypot(dx, dy));
+            const openEnd = { x: a.x - dy / radius * radius, y: a.y + dx / radius * radius };
+            return <g>
+              <line x1={a.x} y1={a.y} x2={openEnd.x} y2={openEnd.y}
+                stroke={isSelected ? '#91dcb9' : '#d9c2a3'} strokeWidth={isSelected ? 4 : 2} />
+              <path d={`M ${b.x} ${b.y} A ${radius} ${radius} 0 0 1 ${openEnd.x} ${openEnd.y}`}
+                fill="none" stroke={isSelected ? '#91dcb9' : '#d9c2a3'} strokeWidth="1.25" strokeDasharray="3 2" />
+              <circle cx={a.x} cy={a.y} r="3" fill="#d9c2a3" />
+            </g>;
+          })()}
     </g>;
   };
 
