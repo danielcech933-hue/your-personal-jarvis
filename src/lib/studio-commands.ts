@@ -152,6 +152,8 @@ export function applyStudioAction(
   if (action.operation === 'update_wall') {
     const target = selectedWall(cleanWallId ?? selectedId ?? undefined);
     if (!target) return null;
+    if (['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(target.id)
+      && [action.startX, action.startZ, action.endX, action.endZ].some(value => value !== undefined)) return null;
     const nextWall: StudioWall = {
       ...target,
       start: action.startX !== undefined || action.startZ !== undefined
