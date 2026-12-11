@@ -405,6 +405,8 @@ describe('Katalog, import a export návrhu', () => {
     assert.match(csv, /Místnost/);
     assert.match(csv, /tile/);
     assert.match(csv, /#dedbd2/);
+    const formulaSafeCsv = buildStudioInventoryCsv({ ...layout, projectName: '=HYPERLINK("https://example.invalid","click")' });
+    assert.match(formulaSafeCsv, /'=HYPERLINK/);
   });
 });
 
