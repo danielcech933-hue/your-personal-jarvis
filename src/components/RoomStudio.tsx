@@ -356,7 +356,7 @@ export function RoomStudio() {
 
     <div className="studio-workspace">
       <aside className="studio-library">
-        <div className="studio-section-title">Knihovna <span>04</span></div>
+        <div className="studio-section-title">Základní modely <span>04</span></div>
         <div className="studio-library-items">
           {(Object.keys(icons) as FurnitureId[]).map(kind => {
             const Icon = icons[kind];
