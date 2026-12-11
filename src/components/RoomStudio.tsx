@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useChat } from '@ai-sdk/react';
-import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, FileDown, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload } from 'lucide-react';
+import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
@@ -295,7 +295,7 @@ export function RoomStudio() {
             </Button>;
           })}
         </div>
-        <div className="studio-section-title">Katalog nábytku <span>{STUDIO_CATALOG.length}</span></div>
+        <div className="studio-section-title studio-catalog-heading">Katalog nábytku <span>{STUDIO_CATALOG.length}</span></div>
         <div className="studio-catalog-items">
           {STUDIO_CATALOG.map(entry => <Button key={entry.id} className="studio-catalog-item" variant="ghost" onClick={() => addCatalog(entry.id)}>
             <Cuboid /><span>{entry.label}</span><Plus size={13} />
