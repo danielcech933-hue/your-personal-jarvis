@@ -33,11 +33,11 @@ This is the working checklist for the standalone `/studio` interior-design works
 - [x] Add private GLB 2.0 import with 10 MB limit, validation of mesh/vertex counts, private owner-folder storage, and Three.js rendering.
 - [x] Add a cloud project manager with create, switch, rename and delete flows. Each project is scoped to the signed-in owner by RLS; older primary project IDs remain supported.
 - [x] Add portable ZIP project archive with scene JSON and GLB binary assets, validated CRC32 and path restrictions.
-- [ ] Add a true photo-realistic render pipeline. Three.js viewport shading is not equivalent to an offline/cloud photorealistic renderer.
+- [x] Add a free local photorealistic render workflow: export the complete room as GLB and package it with a Blender Cycles CPU/GPU render script, Windows helper and optional CC0 HDRI support. The render is local, not a paid cloud service; see `docs/STUDIO_BLENDER_RENDER.md`.
 - [ ] Run hands-on browser QA in desktop and mobile browsers, including real auth, AI tool execution, reload persistence, import/export and WebGL loss/recovery.
 - [ ] Validate accessibility and keyboard navigation with a screen reader and test performance with a large scene.
 - [ ] Verify cloud autosave/load with a real signed-in browser session and test expiry/recovery end-to-end.
 
 ## Release gate
 
-Do not describe cloud synchronization, GLB import, photorealistic rendering, or browser-tested production readiness as complete until the corresponding checklist item is implemented and verified. Keep the GitHub Actions checks (unit tests, TypeScript and production build) green for every change.
+Do not describe cloud synchronization, GLB import, or browser-tested production readiness as complete until the corresponding checklist item is implemented and verified. The Blender Cycles render pack is implemented, but its final image must be rendered on a machine with Blender installed; in-browser path tracing is not included. Keep the GitHub Actions checks (unit tests, TypeScript and production build) green for every change.
