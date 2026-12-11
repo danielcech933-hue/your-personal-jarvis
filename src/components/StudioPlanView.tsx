@@ -16,6 +16,7 @@ type Props = {
   tool: StudioPlanTool;
   onSelect: (id: string | null) => void;
   onMove: (id: string, x: number, z: number) => void;
+  onMoveWallPoint: (id: string, endpoint: 'start' | 'end', point: StudioPoint) => void;
   onAddWall: (start: StudioPoint, end: StudioPoint) => void;
   onAddOpening: (point: StudioPoint, type: StudioOpening['type']) => void;
   onMoveStart?: () => void;
@@ -36,6 +37,7 @@ export function StudioPlanView({
   tool,
   onSelect,
   onMove,
+  onMoveWallPoint,
   onAddWall,
   onAddOpening,
   onMoveStart,
@@ -44,6 +46,7 @@ export function StudioPlanView({
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragging = useRef<string | null>(null);
+  const wallPointDragging = useRef<{ id: string; endpoint: 'start' | 'end' } | null>(null);
   const dragOffset = useRef({ x: 0, z: 0 });
   const dragStarted = useRef(false);
   const drawingStart = useRef<StudioPoint | null>(null);
@@ -91,6 +94,7 @@ export function StudioPlanView({
     drawingStart.current = null;
     dragStarted.current = false;
     dragging.current = null;
+    wallPointDragging.current = null;
     setWallPreview(null);
   };
 
@@ -120,6 +124,11 @@ export function StudioPlanView({
       setWallPreview({ start: drawingStart.current, end: point });
       return;
     }
+    const wallHandle = wallPointDragging.current;
+    if (wallHandle) {
+      onMoveWallPoint(wallHandle.id, wallHandle.endpoint, point);
+      return;
+    }
     const id = dragging.current;
     if (!id) return;
     const x = point.x - dragOffset.current.x;
@@ -141,6 +150,19 @@ export function StudioPlanView({
     const point = pointToWorld(event.clientX, event.clientY);
     const object = layout.objects.find(item => item.id === id);
     if (point && object) dragOffset.current = { x: point.x - object.x, z: point.z - object.z };
+  };
+
+  const startWallPoint = (event: React.PointerEvent<SVGCircleElement>, id: string, endpoint: 'start' | 'end') => {
+    if (tool !== 'select' || event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    wallPointDragging.current = { id, endpoint };
+    svgRef.current?.setPointerCapture(event.pointerId);
+    onSelect(id);
+    if (!dragStarted.current) {
+      onMoveStart?.();
+      dragStarted.current = true;
+    }
   };
 
   const pointOnWall = (wall: StudioWall, distance: number) => {
@@ -262,6 +284,12 @@ export function StudioPlanView({
             fill={selected ? '#91dcb9' : '#c1cbc4'} fontSize="8" pointerEvents="none">
             {studioWallLength(wall).toFixed(2)} m
           </text>
+          {selected && tool === 'select' && <>
+            <circle cx={start.x} cy={start.y} r="6" fill="#171c20" stroke="#91dcb9" strokeWidth="2"
+              style={{ cursor: 'crosshair' }} onPointerDown={event => startWallPoint(event, wall.id, 'start')} />
+            <circle cx={end.x} cy={end.y} r="6" fill="#171c20" stroke="#91dcb9" strokeWidth="2"
+              style={{ cursor: 'crosshair' }} onPointerDown={event => startWallPoint(event, wall.id, 'end')} />
+          </>}
         </g>;
       })}
 
