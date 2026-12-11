@@ -400,19 +400,69 @@ export function RoomStudio() {
 
   const patchWall = (id: string, values: Partial<StudioWall>) => {
     const current = currentRef.current.layout;
-    commit({ ...current, walls: (current.walls ?? []).map(wall => wall.id === id ? { ...wall, ...values } : wall) });
+    const updated = (current.walls ?? []).map(wall => {
+      if (wall.id !== id) return wall;
+      const bounds = { x: (current.roomWidth ?? 6.4) / 2, z: (current.roomDepth ?? 2.5) / 2 };
+      const next = { ...wall, ...values };
+      if (values.start) next.start = {
+        x: Math.max(-bounds.x, Math.min(bounds.x, values.start.x)),
+        z: Math.max(-bounds.z, Math.min(bounds.z, values.start.z)),
+      };
+      if (values.end) next.end = {
+        x: Math.max(-bounds.x, Math.min(bounds.x, values.end.x)),
+        z: Math.max(-bounds.z, Math.min(bounds.z, values.end.z)),
+      };
+      return next;
+    });
+    const target = updated.find(wall => wall.id === id);
+    if (!target || Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z) < .4) {
+      setNotice('Stěna musí zůstat dlouhá alespoň 40 cm.');
+      return;
+    }
+    const adjustedOpenings = (current.openings ?? []).map(opening => {
+      if (opening.wallId !== id) return opening;
+      const length = Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z);
+      const width = Math.min(opening.width, length - .2);
+      const sillHeight = opening.type === 'door' ? 0 : Math.min(opening.sillHeight, target.height - .2);
+      return {
+        ...opening,
+        width,
+        sillHeight,
+        height: Math.min(opening.height, Math.max(.2, target.height - sillHeight)),
+      };
+    });
+    commit({ ...current, walls: updated, openings: adjustedOpenings });
   };
 
   const patchOpening = (id: string, values: Partial<StudioOpening>) => {
     const current = currentRef.current.layout;
-    commit({ ...current, openings: (current.openings ?? []).map(opening => opening.id === id ? { ...opening, ...values } : opening) });
+    const opening = (current.openings ?? []).find(item => item.id === id);
+    if (!opening) return;
+    const wall = (current.walls ?? []).find(item => item.id === opening.wallId);
+    if (!wall) return;
+    const type = values.type ?? opening.type;
+    const length = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
+    const width = Math.max(.4, Math.min(length - .2, values.width ?? opening.width));
+    const sillHeight = type === 'door' ? 0 : Math.max(0, Math.min(wall.height - .2, values.sillHeight ?? opening.sillHeight));
+    const height = Math.max(.4, Math.min(wall.height - sillHeight, values.height ?? opening.height));
+    const position = Math.max((width / 2 + .1) / length, Math.min(1 - (width / 2 + .1) / length, values.position ?? opening.position));
+    const nextOpening = { ...opening, ...values, type, width, sillHeight, height, position };
+    const overlaps = (current.openings ?? []).some(other => {
+      if (other.id === id || other.wallId !== opening.wallId) return false;
+      return Math.abs(other.position * length - position * length) < (other.width + width) / 2 + .02;
+    });
+    if (overlaps) {
+      setNotice('Otvor nelze přesunout ani zvětšit, protože by se překrýval s dalším otvorem.');
+      return;
+    }
+    commit({ ...current, openings: (current.openings ?? []).map(item => item.id === id ? nextOpening : item) });
   };
 
   const deleteSelectedArchitecture = () => {
     const current = currentRef.current.layout;
     if ((current.walls ?? []).some(wall => wall.id === selectedId)) {
       const wall = current.walls.find(item => item.id === selectedId);
-      if (wall?.id.startsWith('wall-') && !wall.id.startsWith('wall-custom-')) {
+      if (wall && ['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(wall.id)) {
         setNotice('Obvodovou stěnu nelze odstranit. Uprav její rozměry nebo přidej otvor.');
         return;
       }
