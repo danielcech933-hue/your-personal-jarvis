@@ -13,7 +13,7 @@
 - [x] Cloudové načítání a automatické ukládání hlavního návrhu vázané na účet, se Supabase RLS a lokální zálohou.
 - [x] Správa více samostatných cloudových projektů (vytvoření, přepnutí, přejmenování, smazání).
 - [x] Soukromý import a vykreslení GLB 2.0 modelů s validačními limity a RLS úložištěm.
-- [ ] Kompletní přenosný export projektu včetně binárních GLB assetů.
+- [x] Přenosný ZIP export/import projektu včetně binárních GLB assetů a kontroly integrity.
 - [ ] Fotorealistické cloudové renderování.
 - [ ] Ruční ověření všech interakcí v prohlížeči a desktopu/mobilu.
 
