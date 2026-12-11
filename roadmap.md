@@ -5,5 +5,15 @@
 - [x] České lokální příkazy a testy jejich zpracování.
 - [x] AI chat přes existující Lovable AI Gateway se strukturovanými akcemi pro přidávání, přesun, rotaci, změnu rozměrů, stylu, kopírování a mazání objektů.
 - [x] AI vytváří vlastní editovatelné 3D objekty z bezpečných geometrických dílů (kvádry, koule a válce), které se vykreslují přímo v Three.js.
-- [ ] Import externích GLB/GLTF modelů a fotorealistické generování přes samostatného poskytovatele.
+- [x] Rozšířený katalog 12 dalších editovatelných 3D modelů z geometrických dílů.
+- [x] Samostatný interaktivní 2D půdorys s přetahováním objektů a mřížkou po 10 cm.
+- [x] Historie undo/redo, duplikování, mazání a klávesové zkratky.
+- [x] Import/export JSON s validací, export SVG půdorysu a CSV seznamu nábytku.
+- [x] Nastavitelné rozměry místnosti (šířka 4–12 m, hloubka 2,5–8 m) synchronizované mezi 2D, 3D a AI.
+- [x] Cloudové načítání a automatické ukládání hlavního návrhu vázané na účet, se Supabase RLS a lokální zálohou.
+- [ ] Správa více samostatných projektů v cloudu.
+- [ ] Import externích GLB/GLTF modelů.
+- [ ] Fotorealistické cloudové renderování.
 - [ ] Ruční ověření všech interakcí v prohlížeči a desktopu/mobilu.
+
+Podrobný release checklist: `docs/STUDIO_FINALIZATION.md`.

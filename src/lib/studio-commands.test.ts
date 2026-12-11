@@ -1,7 +1,9 @@
 import { describe, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { applyStudioAction, parseStudioCommand, applyStudioCommand } from './studio-commands';
-import { createStudioObject, type StudioLayout, type StudioPart } from './studio-layout';
+import { createStudioObject, getStudioObjectFootprint, parseStudioLayout, type StudioLayout, type StudioPart } from './studio-layout';
+import { STUDIO_CATALOG, createCatalogObject } from './studio-catalog';
+import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
 import type { FurnitureId } from './room-layout';
 
 const base = (): StudioLayout => ({
@@ -22,7 +24,7 @@ describe('České příkazy studia', () => {
     assert.equal(run('Přidej do místnosti sedačku.').objects.filter(o => o.kind === 'sofa').length, 2);
   });
   test('posune stůl doleva o půl metru', () => {
-    assert.equal(run('Posuň stůl doleva.').objects.find(o => o.kind === 'desk')?.x, -2.4);
+    assert.equal(run('Posuň stůl doleva.').objects.find(o => o.kind === 'desk')?.x, -2.35);
   });
   test('otočí sedačku o 90 stupňů', () => {
     assert.equal(run('Otoč sedačku o 90 stupňů.').objects.find(o => o.kind === 'sofa')?.rot, Math.PI / 2);
@@ -31,7 +33,7 @@ describe('České příkazy studia', () => {
     assert.equal(run('Změň barvu lampy na bílou.').objects.find(o => o.kind === 'lamp')?.color, '#ffffff');
   });
   test('přesune dekoraci ke stěně', () => {
-    assert.equal(run('Přesuň dekoraci ke stěně.').objects.find(o => o.kind === 'decor')?.z, -1.3);
+    assert.equal(run('Přesuň dekoraci ke stěně.').objects.find(o => o.kind === 'decor')?.z, -0.89);
   });
   test('neznámý příkaz nic nezmění', () => {
     assert.equal(parseStudioCommand('Objednej pizzu'), null);
@@ -58,7 +60,11 @@ describe('AI akce ve 3D studiu', () => {
     const rotated = applyStudioAction(layout, { operation: 'rotate', objectId: id, rotationDegrees: 90 }, null);
     assert.equal(rotated?.layout.objects.find(o => o.id === id)?.rot, Math.PI / 2);
     const resized = applyStudioAction(rotated!.layout, { operation: 'resize', objectId: id, width: 1.5, height: 1.2 }, id);
-    assert.equal(resized?.layout.objects.find(o => o.id === id)?.width, 1.5);
+    const resizedDesk = resized?.layout.objects.find(o => o.id === id)!;
+    const footprint = getStudioObjectFootprint(resizedDesk);
+    const rotatedDepth = Math.abs(Math.sin(resizedDesk.rot)) * footprint.width + Math.abs(Math.cos(resizedDesk.rot)) * footprint.depth;
+    assert.ok(resizedDesk.width <= 1.5);
+    assert.ok(rotatedDepth <= (resized?.layout.roomDepth ?? 2.5) - 0.1 + 0.001);
     assert.equal(resized?.layout.objects.find(o => o.id === id)?.height, 1.2);
   });
   test('AI změní materiál a barvu bez změny ostatních objektů', () => {
@@ -152,5 +158,79 @@ describe('AI úpravy vlastních modelů', () => {
     assert.equal(updated.layout.objects.filter(object => object.kind === 'custom').length, 1);
     assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.name, 'Židle s područkami');
     assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.parts?.length, 3);
+  });
+});
+
+
+describe('Katalog, import a export návrhu', () => {
+  test('každá položka katalogu vytvoří validní editovatelný model', () => {
+    for (const [index, entry] of STUDIO_CATALOG.entries()) {
+      const object = createCatalogObject(entry, index);
+      const parsed = parseStudioLayout({ env: 'apartment', projectName: 'Test', objects: [object] });
+      assert.ok(parsed, 'Neplatný katalogový objekt: ' + entry.id);
+      assert.equal(parsed.objects[0]?.kind, 'custom');
+      assert.equal(parsed.objects[0]?.name, entry.label);
+      assert.ok((parsed.objects[0]?.parts?.length ?? 0) >= 1);
+    }
+  });
+
+  test('import validního návrhu zachová scénu a název projektu', () => {
+    const source: StudioLayout = {
+      env: 'rooftop',
+      projectName: 'Ložnice',
+      objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0, 0.5, 0.2)],
+    };
+    const imported = parseStudioLayout(JSON.parse(JSON.stringify(source)) as unknown);
+    assert.ok(imported);
+    assert.equal(imported.projectName, 'Ložnice');
+    assert.equal(imported.env, 'rooftop');
+    assert.equal(imported.objects[0]?.name, 'Postel');
+  });
+
+  test('rozměry místnosti lze načíst, ověřit a použít k omezení nábytku', () => {
+    const bed = createCatalogObject(STUDIO_CATALOG.find(entry => entry.id === 'bed')!, 0, 5, 5);
+    const imported = parseStudioLayout({
+      env: 'apartment',
+      roomWidth: 4.8,
+      roomDepth: 3.2,
+      objects: [bed],
+    });
+    assert.ok(imported);
+    assert.equal(imported.roomWidth, 4.8);
+    assert.equal(imported.roomDepth, 3.2);
+    const footprint = getStudioObjectFootprint(imported.objects[0]!);
+    assert.ok(imported.objects[0]!.x + footprint.width / 2 <= 4.8 / 2 + 0.001);
+    assert.ok(imported.objects[0]!.z + footprint.depth / 2 <= 3.2 / 2 + 0.001);
+    assert.equal(parseStudioLayout({ env: 'apartment', roomWidth: 3.9, roomDepth: 3, objects: [] }), null);
+    assert.equal(parseStudioLayout({ env: 'apartment', roomWidth: 6, roomDepth: 8.1, objects: [] }), null);
+  });
+
+  test('starší návrhy bez rozměrů zachovají výchozí půdorys', () => {
+    const imported = parseStudioLayout({ env: 'apartment', objects: [] });
+    assert.ok(imported);
+    assert.equal(imported.roomWidth, 6.4);
+    assert.equal(imported.roomDepth, 2.5);
+  });
+
+  test('import odmítne duplicitní ID, překročení limitu a vadnou geometrii', () => {
+    const object = createCatalogObject(STUDIO_CATALOG[0]!, 0);
+    assert.equal(parseStudioLayout({ env: 'apartment', objects: [object, object] }), null);
+    assert.equal(parseStudioLayout({ env: 'apartment', objects: Array.from({ length: 81 }, (_, i) => ({ ...createStudioObject('desk', i), id: 'desk-' + i })) }), null);
+    const invalid = { ...object, parts: [{ ...object.parts![0]!, width: 999 }] };
+    assert.equal(parseStudioLayout({ env: 'apartment', objects: [invalid] }), null);
+  });
+
+  test('půdorys a soupis nábytku se exportují v bezpečném formátu', () => {
+    const layout: StudioLayout = {
+      env: 'apartment',
+      projectName: '<Můj pokoj>',
+      objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0)],
+    };
+    const svg = buildStudioPlanSvg(layout);
+    const csv = buildStudioInventoryCsv(layout);
+    assert.match(svg, /&lt;Můj pokoj&gt;/);
+    assert.match(svg, /Půdorys/);
+    assert.match(csv, /Název/);
+    assert.match(csv, /Postel/);
   });
 });

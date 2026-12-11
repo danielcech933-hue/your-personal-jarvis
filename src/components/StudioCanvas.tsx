@@ -5,7 +5,7 @@ import { buildCustomStudioModel } from '@/lib/studio-geometry';
 import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
 
-type Props = { layout: StudioLayout; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
@@ -25,13 +25,13 @@ export function StudioCanvas(props: Props) {
       const renderer = new T.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
-      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.toneMapping = T.ACESFilmicToneMapping; renderer.outputColorSpace = T.SRGBColorSpace;
       element.appendChild(renderer.domElement);
       const scene = new T.Scene(); scene.background = new T.Color(0x20242a);
       const camera = new T.PerspectiveCamera(42, 1, .1, 100);
       const controls = new OrbitControls(camera, renderer.domElement);
-      controls.maxPolarAngle = Math.PI / 2 - .03; controls.minDistance = 3; controls.maxDistance = 22; controls.target.set(0, .65, 0);
-      const resetCamera = () => { camera.position.set(7, 6, 9); controls.target.set(0,.65,0); controls.update(); render(); };
+      controls.maxPolarAngle = Math.PI / 2 - .03; controls.minDistance = 3; controls.maxDistance = 45; controls.target.set(0, .65, 0);
+      const resetCamera = () => { const dimension = Math.max(latest.current.layout.roomWidth ?? 6.4, latest.current.layout.roomDepth ?? 2.5); camera.position.set(dimension * 1.1, Math.max(6, dimension * .85), dimension * 1.45); controls.target.set(0,.65,0); controls.update(); render(); };
       scene.add(new T.HemisphereLight(0xe6efff, 0x77716a, 2.5));
       const light = new T.DirectionalLight(0xffefd8, 3); light.position.set(2,7,4); light.castShadow = true; light.shadow.mapSize.set(1024,1024); light.shadow.camera.left = -8; light.shadow.camera.right = 8; light.shadow.camera.top = 8; light.shadow.camera.bottom = -8; scene.add(light);
       let room: Three.Group | null = null;
@@ -44,7 +44,8 @@ export function StudioCanvas(props: Props) {
         if (selection) { scene.remove(selection); selection.geometry.dispose(); selection.material.dispose(); selection = null; }
         objects.clear();
         const layout = latest.current.layout;
-        const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba);
+        const dimensions = { width: layout.roomWidth ?? 6.4, depth: layout.roomDepth ?? 2.5 };
+        const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba, dimensions);
         room = base.group as Three.Group;
         const oldFurniture = room.children.find(child => child instanceof T.Group);
         if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
@@ -57,7 +58,7 @@ export function StudioCanvas(props: Props) {
             model.scale.set(object.width, object.height, object.depth);
           } else {
             const temp = presetLayout(layout.env); temp.items[object.kind] = object;
-            const built = buildRoomScene(T, temp, 0xb6c8ba).group as Three.Group;
+            const built = buildRoomScene(T, temp, 0xb6c8ba, dimensions).group as Three.Group;
             const furniture = built.children.find(child => child instanceof T.Group);
             const index = (['desk','sofa','decor','lamp'] as FurnitureId[]).indexOf(object.kind);
             const presetModel = furniture?.children[index];
@@ -84,7 +85,8 @@ export function StudioCanvas(props: Props) {
           }
         }
         scene.add(room);
-        const grid = new T.GridHelper(14,28,0x74857c,0x434a49); grid.position.y = .009; room.add(grid);
+        const gridSize = Math.max(dimensions.width, dimensions.depth) + 0.8;
+        const grid = new T.GridHelper(gridSize, Math.round(gridSize * 5), 0x74857c, 0x434a49); grid.position.y = .009; room.add(grid);
         const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) : null;
         if (selected) { selection = new T.BoxHelper(selected,0x74e5ba); scene.add(selection); }
         render(); element.setAttribute('data-scene-ready','true');
@@ -99,13 +101,13 @@ export function StudioCanvas(props: Props) {
         down = { x:event.clientX,y:event.clientY };
         if (event.button !== 0 || latest.current.mode !== 'move') return;
         const id = hit(event); if (!id) return;
-        dragging = id; controls.enabled = false; latest.current.onSelect(id);
+        dragging = id; controls.enabled = false; latest.current.onSelect(id); latest.current.onMoveStart?.();
         const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); const model = objects.get(id);
         if (point && model) offset = point.sub(model.position);
         renderer.domElement.setPointerCapture(event.pointerId);
       };
-      const onMove = (event: PointerEvent) => { if (!dragging) return; ray(event); const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); if (point) latest.current.onMove(dragging,point.x-offset.x,point.z-offset.z); };
-      const onUp = (event: PointerEvent) => { if (!dragging && Math.hypot(event.clientX-down.x,event.clientY-down.y) < 5 && event.button === 0) latest.current.onSelect(hit(event) ?? null); dragging = null; controls.enabled = true; };
+      const onMove = (event: PointerEvent) => { if (!dragging) return; ray(event); const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); if (point) { let x = point.x-offset.x; let z = point.z-offset.z; if (latest.current.snapToGrid) { x = Math.round(x * 10) / 10; z = Math.round(z * 10) / 10; } latest.current.onMove(dragging,x,z); } };
+      const onUp = (event: PointerEvent) => { const wasDragging = Boolean(dragging); if (!wasDragging && Math.hypot(event.clientX-down.x,event.clientY-down.y) < 5 && event.button === 0) latest.current.onSelect(hit(event) ?? null); if (wasDragging) latest.current.onMoveEnd?.(); dragging = null; controls.enabled = true; };
       controls.addEventListener('change',render);
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
