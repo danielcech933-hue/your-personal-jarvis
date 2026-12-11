@@ -5,15 +5,16 @@ import { buildCustomStudioModel } from '@/lib/studio-geometry';
 import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
 import { loadPrivateStudioAsset, type AuthSession } from '@/lib/supabase-rest';
+import { getStudioWallSections, studioWallLength, type StudioWall } from '@/lib/studio-architecture';
 
-type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; exportRenderPackRef: React.MutableRefObject<(() => Promise<Uint8Array>) | null>; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; exportRenderPackRef: React.MutableRefObject<(() => Promise<Uint8Array>) | null>; showAllWalls: boolean; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
   const refresh = useRef<(() => void) | null>(null);
   const reset = useRef<(() => void) | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { refresh.current?.(); }, [props.layout, props.selectedId]);
+  useEffect(() => { refresh.current?.(); }, [props.layout, props.selectedId, props.showAllWalls]);
   useEffect(() => { reset.current?.(); }, [props.view]);
   useEffect(() => {
     const candidate = host.current; if (!candidate) return;
@@ -38,7 +39,77 @@ export function StudioCanvas(props: Props) {
       let room: Three.Group | null = null;
       const selectionRef: { current: Three.BoxHelper | null } = { current: null };
       const objects = new Map<string, Three.Object3D>();
+      const wallObjects = new Map<string, Three.Object3D>();
       const disposeTree = (root: Three.Object3D) => root.traverse(node => { if (node instanceof T.Mesh) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
+      const buildWallModel = (wall: StudioWall, openings: typeof latest.current.layout.openings) => {
+        const length = studioWallLength(wall);
+        const group = new T.Group();
+        group.position.set(wall.start.x, 0, wall.start.z);
+        group.rotation.y = -Math.atan2(wall.end.z - wall.start.z, wall.end.x - wall.start.x);
+        group.userData['studioWallId'] = wall.id;
+        const roughness = wall.material === 'wood' ? .72 : wall.material === 'brick' ? .94 : wall.material === 'glass' ? .12 : .9;
+        const wallMaterial = new T.MeshStandardMaterial({
+          color: wall.color,
+          roughness,
+          metalness: wall.material === 'glass' ? .08 : wall.material === 'wood' ? .02 : 0,
+          transparent: wall.material === 'glass',
+          opacity: wall.material === 'glass' ? .28 : 1,
+          side: T.DoubleSide,
+        });
+        const trimMaterial = new T.MeshStandardMaterial({ color: wall.material === 'wood' ? 0x57402e : 0x454b4d, roughness: .58, metalness: .12 });
+        const glassMaterial = new T.MeshPhysicalMaterial({
+          color: 0xb9e8f4, roughness: .08, metalness: .04, transparent: true, opacity: .3,
+          transmission: .72, thickness: .025, ior: 1.45, side: T.DoubleSide,
+        });
+        const addBox = (width: number, height: number, depth: number, x: number, y: number, z: number, material: Three.Material) => {
+          if (width <= .005 || height <= .005 || depth <= .005) return;
+          const mesh = new T.Mesh(new T.BoxGeometry(width, height, depth), material);
+          mesh.position.set(x, y, z);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.userData['studioWallId'] = wall.id;
+          mesh.userData['studioId'] = wall.id;
+          group.add(mesh);
+        };
+        for (const section of getStudioWallSections(wall, openings)) {
+          addBox(section.end - section.start, section.top - section.bottom, wall.thickness,
+            (section.start + section.end) / 2, (section.bottom + section.top) / 2, 0, wallMaterial);
+        }
+        for (const opening of openings.filter(item => item.wallId === wall.id)) {
+          const left = Math.max(.05, Math.min(length - opening.width - .05, opening.position * length - opening.width / 2));
+          const width = Math.min(opening.width, length - left - .05);
+          const bottom = opening.type === 'door' ? 0 : opening.sillHeight;
+          const top = Math.min(wall.height, bottom + opening.height);
+          const frameDepth = wall.thickness + .045;
+          const frameWidth = .055;
+          addBox(frameWidth, top - bottom, frameDepth, left, (bottom + top) / 2, 0, trimMaterial);
+          addBox(frameWidth, top - bottom, frameDepth, left + width, (bottom + top) / 2, 0, trimMaterial);
+          addBox(width + frameWidth, frameWidth, frameDepth, left + width / 2, top - frameWidth / 2, 0, trimMaterial);
+          if (opening.type === 'door') {
+            const hinge = new T.Group();
+            hinge.position.set(left + frameWidth, 0, wall.thickness * .52);
+            hinge.rotation.y = -.22;
+            const doorMaterial = new T.MeshStandardMaterial({ color: 0x795b40, roughness: .64 });
+            const leaf = new T.Mesh(new T.BoxGeometry(Math.max(.1, width - frameWidth * 2), Math.max(.2, top - .06), .045), doorMaterial);
+            leaf.position.set((width - frameWidth * 2) / 2, (top - .06) / 2, 0);
+            leaf.castShadow = true;
+            leaf.userData['studioId'] = wall.id;
+            hinge.add(leaf);
+            const handle = new T.Mesh(new T.SphereGeometry(.035, 12, 8), new T.MeshStandardMaterial({ color: 0xd4b477, metalness: .8, roughness: .25 }));
+            handle.position.set(Math.max(.1, width - .17), .98, .04);
+            hinge.add(handle);
+            group.add(hinge);
+          } else {
+            addBox(width - .06, top - bottom - .06, .025, left + width / 2, (bottom + top) / 2, wall.thickness * .42, glassMaterial);
+            addBox(width + frameWidth, frameWidth, frameDepth, left + width / 2, bottom + frameWidth / 2, 0, trimMaterial);
+            addBox(width + frameWidth, frameWidth, frameDepth, left + width / 2, top - frameWidth / 2, 0, trimMaterial);
+            addBox(.035, top - bottom - frameWidth * 2, frameDepth, left + width / 2, (bottom + top) / 2, 0, trimMaterial);
+          }
+        }
+        group.traverse(node => { node.userData['studioId'] = wall.id; });
+        group.visible = latest.current.showAllWalls || !['wall-south', 'wall-east'].includes(wall.id);
+        return group;
+      };
       function render() { if (!disposed) renderer.render(scene, camera); }
       latest.current.captureRef.current = () => {
         render();
@@ -61,6 +132,7 @@ export function StudioCanvas(props: Props) {
         const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
         const exportScene = new T.Scene();
         const exportedRoom = room.clone(true);
+        exportedRoom.traverse(node => { if (node.userData['studioWallId']) node.visible = true; });
         const helpers: Three.Object3D[] = [];
         exportedRoom.traverse(node => {
           if (node.type === 'GridHelper' || node.type === 'BoxHelper') helpers.push(node);
@@ -78,12 +150,18 @@ export function StudioCanvas(props: Props) {
         if (room) { scene.remove(room); disposeTree(room); }
         if (selectionRef.current) { scene.remove(selectionRef.current); selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); selectionRef.current = null; }
         objects.clear();
+        wallObjects.clear();
         const layout = latest.current.layout;
         const dimensions = { width: layout.roomWidth ?? 6.4, depth: layout.roomDepth ?? 2.5 };
-        const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba, dimensions);
+        const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba, dimensions, { studioMode: true });
         room = base.group as Three.Group;
         const oldFurniture = room.children.find(child => child instanceof T.Group);
         if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
+        for (const wall of layout.walls ?? []) {
+          const model = buildWallModel(wall, layout.openings ?? []);
+          room.add(model);
+          wallObjects.set(wall.id, model);
+        }
         for (const object of layout.objects) {
           let model: Three.Object3D | undefined;
           if (object.kind === 'custom' && object.assetPath) {
@@ -180,7 +258,7 @@ export function StudioCanvas(props: Props) {
         scene.add(room);
         const gridSize = Math.max(dimensions.width, dimensions.depth) + 0.8;
         const grid = new T.GridHelper(gridSize, Math.round(gridSize * 5), 0x74857c, 0x434a49); grid.position.y = .009; room.add(grid);
-        const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) : null;
+        const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) ?? wallObjects.get(latest.current.selectedId) : null;
         if (selected) { selectionRef.current = new T.BoxHelper(selected,0x74e5ba); scene.add(selectionRef.current); }
         render(); element.setAttribute('data-scene-ready','true');
       }
@@ -189,13 +267,13 @@ export function StudioCanvas(props: Props) {
       const raycaster = new T.Raycaster(); const pointer = new T.Vector2(); const plane = new T.Plane(new T.Vector3(0,1,0),0);
       let down = { x: 0, y: 0 }; let dragging: string | null = null; let offset = new T.Vector3();
       const ray = (event: PointerEvent) => { const r = renderer.domElement.getBoundingClientRect(); pointer.set((event.clientX-r.left)/r.width*2-1,-(event.clientY-r.top)/r.height*2+1); raycaster.setFromCamera(pointer,camera); };
-      const hit = (event: PointerEvent) => { ray(event); return raycaster.intersectObjects([...objects.values()],true)[0]?.object.userData['studioId'] as string | undefined; };
+      const hit = (event: PointerEvent) => { ray(event); return raycaster.intersectObjects([...objects.values(), ...wallObjects.values()],true)[0]?.object.userData['studioId'] as string | undefined; };
       const onDown = (event: PointerEvent) => {
         down = { x:event.clientX,y:event.clientY };
         if (event.button !== 0 || latest.current.mode !== 'move') return;
-        const id = hit(event); if (!id) return;
+        const id = hit(event); const model = id ? objects.get(id) : null; if (!id || !model) return;
         dragging = id; controls.enabled = false; latest.current.onSelect(id); latest.current.onMoveStart?.();
-        const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); const model = objects.get(id);
+        const point = raycaster.ray.intersectPlane(plane,new T.Vector3());
         if (point && model) offset = point.sub(model.position);
         renderer.domElement.setPointerCapture(event.pointerId);
       };
