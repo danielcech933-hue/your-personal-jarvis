@@ -1,12 +1,13 @@
 import { createStudioObject, constrainObject, sanitizeStudioParts, type StudioLayout, type StudioObject, type StudioPart, type StudioKind } from './studio-layout';
 import type { FurnitureId, RoomEnvironment } from './room-layout';
+import { createStudioWall, resizeStudioPerimeterWalls, studioWallLength, type StudioOpening, type StudioWall, type StudioWallMaterial } from './studio-architecture';
 
 export type StudioCommand =
   | { type: 'add'; kind: FurnitureId }
   | { type: 'patch'; kind: FurnitureId | null; patch: Partial<StudioObject>; relative?: boolean };
 
 export type StudioAction = {
-  operation: 'add' | 'create_custom' | 'update_custom' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment';
+  operation: 'add' | 'create_custom' | 'update_custom' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment' | 'add_wall' | 'update_wall' | 'delete_wall' | 'add_opening' | 'update_opening' | 'delete_opening' | 'room_dimensions';
   objectId?: string;
   kind?: FurnitureId;
   name?: string;
@@ -21,6 +22,21 @@ export type StudioAction = {
   variant?: string;
   material?: StudioObject['material'];
   env?: RoomEnvironment;
+  startX?: number;
+  startZ?: number;
+  endX?: number;
+  endZ?: number;
+  wallHeight?: number;
+  thickness?: number;
+  wallColor?: string;
+  wallMaterial?: StudioWallMaterial;
+  openingType?: StudioOpening['type'];
+  openingWidth?: number;
+  openingHeight?: number;
+  sillHeight?: number;
+  position?: number;
+  roomWidth?: number;
+  roomDepth?: number;
 };
 
 const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -71,6 +87,146 @@ export function applyStudioAction(
   action: StudioAction,
   selectedId: string | null,
 ): { layout: StudioLayout; selectedId: string | null; message: string } | null {
+  const walls = layout.walls ?? [];
+  const openings = layout.openings ?? [];
+  const roomWidth = layout.roomWidth ?? 6.4;
+  const roomDepth = layout.roomDepth ?? 2.5;
+  const wallBounds = (point: { x: number; z: number }) => ({
+    x: Math.max(-roomWidth / 2, Math.min(roomWidth / 2, point.x)),
+    z: Math.max(-roomDepth / 2, Math.min(roomDepth / 2, point.z)),
+  });
+  const cleanWallId = action.objectId;
+  const selectedWall = (id?: string) => walls.find(wall => wall.id === id) ?? null;
+  const selectedOpening = (id?: string) => openings.find(opening => opening.id === id) ?? null;
+
+  if (action.operation === 'room_dimensions') {
+    const nextWidth = action.roomWidth ?? roomWidth;
+    const nextDepth = action.roomDepth ?? roomDepth;
+    if (!Number.isFinite(nextWidth) || !Number.isFinite(nextDepth)
+      || nextWidth < 4 || nextWidth > 12 || nextDepth < 2.5 || nextDepth > 8) return null;
+    const next: StudioLayout = {
+      ...layout,
+      roomWidth: nextWidth,
+      roomDepth: nextDepth,
+      walls: resizeStudioPerimeterWalls(walls, nextWidth, nextDepth),
+      objects: layout.objects.map(object => constrainObject(object, nextWidth, nextDepth)),
+    };
+    return { layout: next, selectedId, message: 'Rozměry místnosti byly změněny na ' + nextWidth.toFixed(1) + ' × ' + nextDepth.toFixed(1) + ' m.' };
+  }
+
+  if (action.operation === 'add_wall') {
+    if ([action.startX, action.startZ, action.endX, action.endZ].some(value => value === undefined || !Number.isFinite(value))) return null;
+    const start = wallBounds({ x: action.startX!, z: action.startZ! });
+    const end = wallBounds({ x: action.endX!, z: action.endZ! });
+    if (Math.hypot(end.x - start.x, end.z - start.z) < .4 || walls.length >= 100) return null;
+    let index = 0;
+    while (walls.some(wall => wall.id === 'wall-custom-' + index)) index += 1;
+    const base = createStudioWall(start, end, index);
+    const wall: StudioWall = {
+      ...base,
+      height: Math.max(2, Math.min(4, action.wallHeight ?? base.height)),
+      thickness: Math.max(.06, Math.min(.4, action.thickness ?? base.thickness)),
+      color: /^#[0-9a-f]{6}$/i.test(action.wallColor ?? '') ? action.wallColor! : base.color,
+      material: action.wallMaterial ?? base.material,
+    };
+    return { layout: { ...layout, walls: [...walls, wall] }, selectedId: wall.id, message: 'Přidal jsem stěnu dlouhou ' + studioWallLength(wall).toFixed(2) + ' m.' };
+  }
+
+  if (action.operation === 'update_wall') {
+    const target = selectedWall(cleanWallId ?? selectedId ?? undefined);
+    if (!target) return null;
+    const nextWall: StudioWall = {
+      ...target,
+      start: action.startX !== undefined || action.startZ !== undefined
+        ? wallBounds({ x: action.startX ?? target.start.x, z: action.startZ ?? target.start.z }) : target.start,
+      end: action.endX !== undefined || action.endZ !== undefined
+        ? wallBounds({ x: action.endX ?? target.end.x, z: action.endZ ?? target.end.z }) : target.end,
+      height: Math.max(2, Math.min(4, action.wallHeight ?? target.height)),
+      thickness: Math.max(.06, Math.min(.4, action.thickness ?? target.thickness)),
+      color: /^#[0-9a-f]{6}$/i.test(action.wallColor ?? '') ? action.wallColor! : target.color,
+      material: action.wallMaterial ?? target.material,
+    };
+    const length = studioWallLength(nextWall);
+    if (length < .4) return null;
+    const nextOpenings = openings.map(opening => {
+      if (opening.wallId !== target.id) return opening;
+      const position = Math.max((opening.width / 2 + .1) / length, Math.min(1 - (opening.width / 2 + .1) / length, opening.position));
+      const sillHeight = opening.type === 'door' ? 0 : Math.min(opening.sillHeight, nextWall.height - .4);
+      return { ...opening, position, sillHeight, height: Math.min(opening.height, nextWall.height - sillHeight) };
+    });
+    const wallOpenings = nextOpenings.filter(opening => opening.wallId === target.id);
+    if (wallOpenings.some(opening => length < opening.width + .2)
+      || wallOpenings.some((opening, index) => wallOpenings.slice(index + 1).some(other =>
+        Math.abs(other.position * length - opening.position * length) < (other.width + opening.width) / 2 + .02
+      ))) return null;
+    return {
+      layout: { ...layout, walls: walls.map(wall => wall.id === target.id ? nextWall : wall), openings: nextOpenings },
+      selectedId: target.id,
+      message: 'Upravil jsem stěnu. Nová délka je ' + length.toFixed(2) + ' m.',
+    };
+  }
+
+  if (action.operation === 'delete_wall') {
+    const target = selectedWall(cleanWallId ?? selectedId ?? undefined);
+    if (!target || ['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(target.id)) return null;
+    return {
+      layout: { ...layout, walls: walls.filter(wall => wall.id !== target.id), openings: openings.filter(opening => opening.wallId !== target.id) },
+      selectedId: null,
+      message: 'Odstranil jsem vnitřní stěnu a její otvory.',
+    };
+  }
+
+  if (action.operation === 'add_opening') {
+    if (!action.objectId || (action.openingType !== 'door' && action.openingType !== 'window')) return null;
+    const wall = selectedWall(action.objectId);
+    if (!wall || openings.length >= 100) return null;
+    const length = studioWallLength(wall);
+    const width = Math.max(.4, Math.min(2.4, action.openingWidth ?? (action.openingType === 'door' ? .9 : 1.2)));
+    const sillHeight = action.openingType === 'door' ? 0 : Math.max(0, Math.min(wall.height - .4, action.sillHeight ?? .9));
+    const height = Math.max(.4, Math.min(wall.height - sillHeight, action.openingHeight ?? (action.openingType === 'door' ? 2.1 : 1.15)));
+    if (length < width + .2 || sillHeight + height > wall.height) return null;
+    const position = Math.max((width / 2 + .1) / length, Math.min(1 - (width / 2 + .1) / length, action.position ?? .5));
+    const collision = openings.some(opening => {
+      if (opening.wallId !== wall.id) return false;
+      return Math.abs(opening.position * length - position * length) < (opening.width + width) / 2 + .02;
+    });
+    if (collision) return null;
+    const opening: StudioOpening = {
+      id: 'opening-' + action.openingType + '-' + crypto.randomUUID(),
+      wallId: wall.id,
+      type: action.openingType,
+      position,
+      width,
+      height,
+      sillHeight,
+    };
+    return { layout: { ...layout, openings: [...openings, opening] }, selectedId: opening.id, message: action.openingType === 'door' ? 'Přidal jsem dveře do stěny.' : 'Přidal jsem okno do stěny.' };
+  }
+
+  if (action.operation === 'update_opening') {
+    const target = selectedOpening(cleanWallId ?? selectedId ?? undefined);
+    if (!target) return null;
+    const wall = selectedWall(target.wallId);
+    if (!wall) return null;
+    const length = studioWallLength(wall);
+    const type = action.openingType ?? target.type;
+    const width = Math.max(.4, Math.min(Math.min(2.4, length - .2), action.openingWidth ?? target.width));
+    const sillHeight = type === 'door' ? 0 : Math.max(0, Math.min(wall.height - .4, action.sillHeight ?? target.sillHeight));
+    const height = Math.max(.4, Math.min(wall.height - sillHeight, action.openingHeight ?? target.height));
+    const position = Math.max((width / 2 + .1) / length, Math.min(1 - (width / 2 + .1) / length, action.position ?? target.position));
+    const collision = openings.some(opening => opening.id !== target.id && opening.wallId === wall.id
+      && Math.abs(opening.position * length - position * length) < (opening.width + width) / 2 + .02);
+    if (collision) return null;
+    const updated = { ...target, type, width, height, sillHeight, position };
+    return { layout: { ...layout, openings: openings.map(opening => opening.id === target.id ? updated : opening) }, selectedId: target.id, message: 'Upravil jsem rozměry a polohu otvoru.' };
+  }
+
+  if (action.operation === 'delete_opening') {
+    const target = selectedOpening(cleanWallId ?? selectedId ?? undefined);
+    if (!target) return null;
+    return { layout: { ...layout, openings: openings.filter(opening => opening.id !== target.id) }, selectedId: null, message: 'Odstranil jsem dveře nebo okno.' };
+  }
+
   if (action.operation === 'environment') {
     if (!action.env) return null;
     return { layout: { ...layout, env: action.env }, selectedId, message: 'Prostředí místnosti bylo změněno.' };
