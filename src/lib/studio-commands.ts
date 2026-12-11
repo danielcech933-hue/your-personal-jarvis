@@ -121,6 +121,13 @@ export function applyStudioAction(
     const nextDepth = action.roomDepth ?? roomDepth;
     if (!Number.isFinite(nextWidth) || !Number.isFinite(nextDepth)
       || nextWidth < 4 || nextWidth > 12 || nextDepth < 2.5 || nextDepth > 8) return null;
+    const outOfBoundsPartition = walls.find(wall =>
+      !['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(wall.id)
+      && [wall.start, wall.end].some(point =>
+        Math.abs(point.x) > nextWidth / 2 + .001 || Math.abs(point.z) > nextDepth / 2 + .001
+      )
+    );
+    if (outOfBoundsPartition) return null;
     const next: StudioLayout = {
       ...layout,
       roomWidth: nextWidth,
