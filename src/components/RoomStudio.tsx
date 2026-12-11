@@ -410,6 +410,11 @@ export function RoomStudio() {
 
   const patchWall = (id: string, values: Partial<StudioWall>) => {
     const current = currentRef.current.layout;
+    const isPerimeter = ['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(id);
+    if (isPerimeter && (values.start || values.end)) {
+      setNotice('Tvar obvodové stěny uprav přes rozměry místnosti, aby zůstaly zachované rohy.');
+      return;
+    }
     const updated = (current.walls ?? []).map(wall => {
       if (wall.id !== id) return wall;
       const bounds = { x: (current.roomWidth ?? 6.4) / 2, z: (current.roomDepth ?? 2.5) / 2 };
@@ -459,6 +464,7 @@ export function RoomStudio() {
   };
 
   const moveWallPoint = (id: string, endpoint: 'start' | 'end', point: StudioPoint) => {
+    if (['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(id)) return;
     const current = currentRef.current.layout;
     const roomWidth = current.roomWidth ?? 6.4;
     const roomDepth = current.roomDepth ?? 2.5;
@@ -1140,10 +1146,11 @@ export function RoomStudio() {
             <label className="studio-color">Barva<input type="color" value={selectedWall.color} onChange={event => patchWall(selectedWall.id, { color: event.currentTarget.value })} /><span>{selectedWall.color.toUpperCase()}</span></label>
           </div>
           <div className="studio-property-group"><h2>Umístění · metry</h2><div className="studio-fields">
-            <label>Začátek X<input type="number" step="0.1" value={selectedWall.start.x} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { start: { ...selectedWall.start, x: n } }); }} /></label>
-            <label>Začátek Z<input type="number" step="0.1" value={selectedWall.start.z} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { start: { ...selectedWall.start, z: n } }); }} /></label>
-            <label>Konec X<input type="number" step="0.1" value={selectedWall.end.x} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { end: { ...selectedWall.end, x: n } }); }} /></label>
-            <label>Konec Z<input type="number" step="0.1" value={selectedWall.end.z} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { end: { ...selectedWall.end, z: n } }); }} /></label>
+            <label>Začátek X<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.start.x} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { start: { ...selectedWall.start, x: n } }); }} /></label>
+            <label>Začátek Z<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.start.z} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { start: { ...selectedWall.start, z: n } }); }} /></label>
+            <label>Konec X<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.end.x} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { end: { ...selectedWall.end, x: n } }); }} /></label>
+            <label>Konec Z<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.end.z} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { end: { ...selectedWall.end, z: n } }); }} /></label>
+            {['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id) && <p className="studio-wall-note">Tvar obvodových stěn se řídí rozměry místnosti. Vnitřní příčky lze upravovat tažením bodů v půdorysu.</p>}
           </div></div>
         </> : selectedOpening ? <>
           <div className="studio-selected-title">
