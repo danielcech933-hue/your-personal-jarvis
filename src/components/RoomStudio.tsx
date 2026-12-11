@@ -478,6 +478,7 @@ export function RoomStudio() {
         openings: (current.openings ?? []).filter(opening => opening.wallId !== selectedId),
       };
       commit(next);
+      currentRef.current = { layout: currentRef.current.layout, selectedId: null };
       setSelectedId(null);
       setNotice('Stěna a její otvory byly odstraněny.');
       return;
@@ -485,6 +486,7 @@ export function RoomStudio() {
     if ((current.openings ?? []).some(opening => opening.id === selectedId)) {
       const next = { ...current, openings: (current.openings ?? []).filter(opening => opening.id !== selectedId) };
       commit(next);
+      currentRef.current = { layout: currentRef.current.layout, selectedId: null };
       setSelectedId(null);
       setNotice('Dveře nebo okno byly odstraněny.');
     }
