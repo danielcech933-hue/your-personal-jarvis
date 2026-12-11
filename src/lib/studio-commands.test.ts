@@ -4,6 +4,7 @@ import { applyStudioAction, parseStudioCommand, applyStudioCommand } from './stu
 import { createStudioObject, getStudioObjectFootprint, parseStudioLayout, type StudioLayout, type StudioPart } from './studio-layout';
 import { STUDIO_CATALOG, createCatalogObject } from './studio-catalog';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
+import { decodeStudioZip, encodeStudioZip, studioZipCrc32 } from './studio-archive';
 import type { FurnitureId } from './room-layout';
 
 const base = (): StudioLayout => ({
@@ -251,5 +252,40 @@ describe('Katalog, import a export návrhu', () => {
     assert.match(svg, /Půdorys/);
     assert.match(csv, /Název/);
     assert.match(csv, /Postel/);
+  });
+});
+
+
+describe('Přenosný ZIP archiv ROOM AI STUDIO', () => {
+  test('CRC32 odpovídá standardnímu kontrolnímu součtu', () => {
+    assert.equal(studioZipCrc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  });
+
+  test('archiv bezpečně uloží a načte scénu i GLB soubor', () => {
+    const scene = new TextEncoder().encode(JSON.stringify({ projectName: 'Testovací pokoj', objects: [] }));
+    const model = Uint8Array.from([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0]);
+    const archive = encodeStudioZip([
+      { name: 'scene.json', data: scene },
+      { name: 'assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.glb', data: model },
+    ]);
+    const result = decodeStudioZip(archive);
+    assert.deepEqual(result.get('scene.json'), scene);
+    assert.deepEqual(result.get('assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.glb'), model);
+  });
+
+  test('archiv odmítne cesty mimo povolenou strukturu', () => {
+    assert.throws(() => encodeStudioZip([
+      { name: 'scene.json', data: new TextEncoder().encode('{}') },
+      { name: '../secrets.txt', data: new Uint8Array([1]) },
+    ]));
+  });
+
+  test('dekodér odmítne poškozený obsah přes CRC32', () => {
+    const archive = encodeStudioZip([
+      { name: 'scene.json', data: new TextEncoder().encode('{}') },
+    ]);
+    const broken = archive.slice();
+    broken[40] = broken[40]! ^ 0xff;
+    assert.throws(() => decodeStudioZip(broken), /Kontrolní součet/);
   });
 });

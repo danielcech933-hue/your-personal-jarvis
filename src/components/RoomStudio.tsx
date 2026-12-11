@@ -1,16 +1,55 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useChat } from '@ai-sdk/react';
-import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, FileUp, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload, FolderPlus } from 'lucide-react';
+import { Armchair, ArrowUpRight, Archive, Check, Copy, Cuboid, Download, FileUp, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload, FolderPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
 import { constrainObject, createStudioObject, initialStudio, loadStudio, parseStudioLayout, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
-import { deletePrivateStudioAsset, deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioProject, savePrivateStudioProject, uploadPrivateStudioAsset, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
+import { deletePrivateStudioAsset, deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioAsset, loadPrivateStudioProject, savePrivateStudioProject, uploadPrivateStudioAsset, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
 import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib/studio-catalog';
 import { StudioPlanView } from './StudioPlanView';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
+import { decodeStudioZip, encodeStudioZip } from '@/lib/studio-archive';
+
+async function validateStudioGlb(buffer: ArrayBuffer) {
+  if (buffer.byteLength < 12 || buffer.byteLength > 10 * 1024 * 1024) {
+    throw new Error('Každý GLB model musí mít velikost do 10 MB.');
+  }
+  const header = new DataView(buffer);
+  if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== buffer.byteLength) {
+    throw new Error('Soubor není platný binární glTF 2.0 (.glb).');
+  }
+  const T = await import('three');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const gltf = await new GLTFLoader().parseAsync(buffer.slice(0), '');
+  try {
+    let meshCount = 0;
+    let vertexCount = 0;
+    gltf.scene.traverse(node => {
+      if ((node as typeof node & { isMesh?: boolean }).isMesh) {
+        meshCount += 1;
+        const geometry = (node as typeof node & { geometry?: { attributes?: { position?: { count: number } } } }).geometry;
+        vertexCount += geometry?.attributes?.position?.count ?? 0;
+      }
+    });
+    const bounds = new T.Box3().setFromObject(gltf.scene);
+    const size = bounds.getSize(new T.Vector3());
+    if (meshCount < 1 || meshCount > 300 || vertexCount > 1_500_000 || bounds.isEmpty()
+      || ![size.x, size.y, size.z].every(value => Number.isFinite(value) && value >= 0)
+      || !Number.isFinite(Math.max(size.x, size.y, size.z)) || Math.max(size.x, size.y, size.z) > 10_000) {
+      throw new Error('Model překračuje bezpečné limity geometrie nebo neobsahuje platný 3D mesh.');
+    }
+  } finally {
+    gltf.scene.traverse(node => {
+      const mesh = node as typeof node & { geometry?: { dispose?: () => void }; material?: { dispose?: () => void } | Array<{ dispose?: () => void }> };
+      mesh.geometry?.dispose?.();
+      if (Array.isArray(mesh.material)) mesh.material.forEach(material => material.dispose?.());
+      else mesh.material?.dispose?.();
+    });
+  }
+}
 
 const icons = { desk: Monitor, sofa: Armchair, decor: Leaf, lamp: Lamp };
 
@@ -357,12 +396,51 @@ export function RoomStudio() {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1200);
   };
 
   const exportProject = () => exportFile('room-ai-studio-navrh.json', JSON.stringify(layout, null, 2), 'application/json');
   const exportPlan = () => exportFile('room-ai-studio-pudorys.svg', buildStudioPlanSvg(layout), 'image/svg+xml;charset=utf-8');
   const exportInventory = () => exportFile('room-ai-studio-nabytek.csv', buildStudioInventoryCsv(layout), 'text/csv;charset=utf-8');
+
+  const exportProjectArchive = async () => {
+    try {
+      const session = sessionRef.current;
+      const assetPaths = [...new Set(layout.objects.flatMap(object => object.assetPath ? [object.assetPath] : []))];
+      if (assetPaths.length && !session) throw new Error('Pro export projektu s vlastními modely se přihlas ke svému účtu JARVIS.');
+      const files: { name: string; data: Uint8Array }[] = [];
+      const replacements = new Map<string, string>();
+      for (const path of assetPaths) {
+        const assetName = path.split('/').at(-1);
+        if (!assetName || !/^[0-9a-f-]{36}\.glb$/i.test(assetName)) throw new Error('Projekt obsahuje neplatný odkaz na 3D model.');
+        const bytes = new Uint8Array(await loadPrivateStudioAsset(session!, path));
+        const archivePath = 'assets/' + assetName;
+        replacements.set(path, archivePath);
+        files.push({ name: archivePath, data: bytes });
+      }
+      const portableScene = {
+        ...layout,
+        objects: layout.objects.map(object => object.assetPath
+          ? { ...object, assetPath: replacements.get(object.assetPath) }
+          : object),
+      };
+      files.unshift({ name: 'scene.json', data: new TextEncoder().encode(JSON.stringify(portableScene, null, 2)) });
+      const archive = encodeStudioZip(files);
+      const blob = new Blob([archive.slice().buffer as ArrayBuffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      const name = (projectName || 'room-ai-studio').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 40);
+      anchor.href = url;
+      anchor.download = (name || 'room-ai-studio') + '.zip';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+      setNotice('Kompletní ZIP archiv projektu byl vytvořen.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Projekt se nepodařilo zabalit.');
+    }
+  };
 
   const importGlbModel = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
@@ -375,37 +453,8 @@ export function RoomStudio() {
     }
     try {
       if (!file.name.toLowerCase().endsWith('.glb')) throw new Error('Zatím podporuji pouze soubory .glb.');
-      if (file.size < 12 || file.size > 10 * 1024 * 1024) throw new Error('Soubor musí mít velikost do 10 MB.');
       const buffer = await file.arrayBuffer();
-      const header = new DataView(buffer);
-      if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== buffer.byteLength) {
-        throw new Error('Soubor není platný binární glTF 2.0 (.glb).');
-      }
-      const T = await import('three');
-      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-      const loader = new GLTFLoader();
-      const gltf = await loader.parseAsync(buffer.slice(0), '');
-      let meshCount = 0;
-      let vertexCount = 0;
-      gltf.scene.traverse(node => {
-        if ((node as typeof node & { isMesh?: boolean }).isMesh) {
-          meshCount += 1;
-          const geometry = (node as typeof node & { geometry?: { attributes?: { position?: { count: number } } } }).geometry;
-          vertexCount += geometry?.attributes?.position?.count ?? 0;
-        }
-      });
-      const bounds = new T.Box3().setFromObject(gltf.scene);
-      const size = bounds.getSize(new T.Vector3());
-      if (meshCount < 1 || meshCount > 300 || vertexCount > 1_500_000 || bounds.isEmpty()
-        || ![size.x, size.y, size.z].every(value => Number.isFinite(value) && value >= 0)) {
-        throw new Error('Model překračuje bezpečné limity geometrie nebo neobsahuje platný 3D mesh.');
-      }
-      gltf.scene.traverse(node => {
-        const mesh = node as typeof node & { geometry?: { dispose?: () => void }; material?: { dispose?: () => void } | Array<{ dispose?: () => void }> };
-        mesh.geometry?.dispose?.();
-        if (Array.isArray(mesh.material)) mesh.material.forEach(material => material.dispose?.());
-        else mesh.material?.dispose?.();
-      });
+      await validateStudioGlb(buffer);
       const assetId = crypto.randomUUID();
       const assetPath = session.user.id + '/' + assetId + '.glb';
       await uploadPrivateStudioAsset(session, assetPath, file);
@@ -434,6 +483,106 @@ export function RoomStudio() {
       setNotice('3D model byl bezpečně uložen do soukromého úložiště a přidán do místnosti.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '3D model se nepodařilo importovat.');
+    }
+  };
+
+  const importProjectArchive = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    const session = sessionRef.current;
+    if (!session) {
+      setNotice('Pro import kompletního ZIP projektu se přihlas ke svému účtu JARVIS.');
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.zip') || file.size > 50 * 1024 * 1024) {
+      setNotice('Vyber platný ZIP archiv ROOM AI STUDIO do velikosti 50 MB.');
+      return;
+    }
+    setProjectBusy(true);
+    const uploadedPaths: string[] = [];
+    try {
+      await savePrivateStudioProject(session, cloudProjectId, {
+        projectName: currentRef.current.layout.projectName ?? projectName,
+        scene: currentRef.current.layout,
+      });
+      setCloudReady(false);
+      ++cloudSaveVersionRef.current;
+      const archive = decodeStudioZip(new Uint8Array(await file.arrayBuffer()));
+      const sceneBytes = archive.get('scene.json');
+      if (!sceneBytes) throw new Error('ZIP archiv neobsahuje scénu.');
+      const rawScene = JSON.parse(new TextDecoder().decode(sceneBytes)) as unknown;
+      if (!rawScene || typeof rawScene !== 'object' || !Array.isArray((rawScene as { objects?: unknown }).objects)) {
+        throw new Error('Soubor scene.json nemá platnou strukturu.');
+      }
+      const rawObjects = (rawScene as { objects: unknown[] }).objects;
+      const assetNames = new Set([...archive.keys()].filter(name => name.startsWith('assets/')));
+      const referencedAssets = new Set<string>();
+      const replacements = new Map<string, string>();
+      const pendingAssets: { path: string; data: Uint8Array }[] = [];
+      for (const rawObject of rawObjects) {
+        if (!rawObject || typeof rawObject !== 'object') continue;
+        const object = rawObject as Record<string, unknown>;
+        if (object.assetPath === undefined) continue;
+        if (typeof object.assetPath !== 'string' || !/^assets\/[0-9a-f-]{36}\.glb$/i.test(object.assetPath)) {
+          throw new Error('Archiv obsahuje neplatný odkaz na 3D model.');
+        }
+        const archivePath = object.assetPath;
+        referencedAssets.add(archivePath);
+        let destination = replacements.get(archivePath);
+        if (!destination) {
+          const modelData = archive.get(archivePath);
+          if (!modelData) throw new Error('V archivu chybí soubor ' + archivePath + '.');
+          const buffer = modelData.slice().buffer as ArrayBuffer;
+          await validateStudioGlb(buffer);
+          const assetId = crypto.randomUUID();
+          destination = session.user.id + '/' + assetId + '.glb';
+          replacements.set(archivePath, destination);
+          pendingAssets.push({ path: destination, data: modelData });
+        }
+        object.assetPath = destination;
+      }
+      if ([...assetNames].some(name => !referencedAssets.has(name))) {
+        throw new Error('Archiv obsahuje nepoužitý 3D soubor.');
+      }
+      const parsed = parseStudioLayout(rawScene, session.user.id);
+      if (!parsed) throw new Error('Scéna v archivu neprošla bezpečnostní kontrolou.');
+      for (const asset of pendingAssets) {
+        const bytes = asset.data.slice();
+        const modelFile = new File([bytes.buffer as ArrayBuffer], asset.path.split('/').at(-1) ?? 'model.glb', { type: 'model/gltf-binary' });
+        await uploadPrivateStudioAsset(session, asset.path, modelFile);
+        uploadedPaths.push(asset.path);
+      }
+      const newProjectId = 'project-' + crypto.randomUUID();
+      await savePrivateStudioProject(session, newProjectId, {
+        projectName: parsed.projectName ?? 'Importovaný projekt',
+        scene: parsed,
+      });
+      const summary: StudioProjectSummary = {
+        client_project_id: newProjectId,
+        project_name: parsed.projectName ?? 'Importovaný projekt',
+        updated_at: new Date().toISOString(),
+      };
+      const nextSelected = parsed.objects[0]?.id ?? null;
+      historyRef.current = [];
+      redoRef.current = [];
+      currentRef.current = { layout: parsed, selectedId: nextSelected };
+      setLayout(parsed);
+      setProjectName(parsed.projectName ?? 'Importovaný projekt');
+      setSelectedId(nextSelected);
+      setCloudProjectId(newProjectId);
+      setCloudProjects(projects => [summary, ...projects]);
+      setSaved(saveStudio(parsed));
+      setCloudStatus('saved');
+      setCloudReady(true);
+      setNotice('Projekt včetně ' + pendingAssets.length + ' 3D modelů byl importován jako nový cloudový projekt.');
+    } catch (error) {
+      await Promise.allSettled(uploadedPaths.map(path => deletePrivateStudioAsset(session, path)));
+      setCloudReady(true);
+      setCloudStatus('error');
+      setNotice(error instanceof Error ? error.message : 'ZIP projekt se nepodařilo načíst.');
+    } finally {
+      setProjectBusy(false);
     }
   };
 
@@ -573,10 +722,13 @@ export function RoomStudio() {
         <Button size="icon" variant="ghost" disabled={!canRedo} onClick={redo} title="Vpřed (Ctrl+Shift+Z)" aria-label="Vpřed"><Redo2 /></Button>
         <Button size="icon" variant="ghost" disabled={!selected} onClick={duplicateSelected} title="Duplikovat vybraný objekt" aria-label="Duplikovat objekt"><Copy /></Button>
         <Button size="icon" variant="ghost" onClick={exportProject} title="Exportovat návrh JSON" aria-label="Exportovat JSON"><Download /></Button>
+        <Button size="icon" variant="ghost" disabled={projectBusy} onClick={() => void exportProjectArchive()} title="Exportovat kompletní projekt ZIP včetně 3D modelů" aria-label="Exportovat kompletní projekt ZIP"><Archive /></Button>
         <Button size="icon" variant="ghost" onClick={() => importInputRef.current?.click()} title="Importovat návrh JSON" aria-label="Importovat JSON"><Upload /></Button>
+        <Button size="icon" variant="ghost" disabled={!sessionRef.current || projectBusy} onClick={() => archiveInputRef.current?.click()} title="Importovat celý projekt ZIP" aria-label="Importovat projekt ZIP"><FolderPlus /></Button>
         <Button size="icon" variant="ghost" disabled={!sessionRef.current || projectBusy} onClick={() => glbInputRef.current?.click()} title="Importovat 3D model GLB" aria-label="Importovat 3D model"><FileUp /></Button>
         <input ref={importInputRef} className="studio-hidden-input" type="file" accept=".json,application/json" onChange={event => void importProject(event)} />
         <input ref={glbInputRef} className="studio-hidden-input" type="file" accept=".glb,model/gltf-binary" onChange={event => void importGlbModel(event)} />
+        <input ref={archiveInputRef} className="studio-hidden-input" type="file" accept=".zip,application/zip" onChange={event => void importProjectArchive(event)} />
       </div>
       <span className="studio-save" title={cloudStatus === 'error' ? 'Cloud není dostupný; lokální záloha v tomto prohlížeči je zachována.' : undefined}>
         <Check size={14} />
