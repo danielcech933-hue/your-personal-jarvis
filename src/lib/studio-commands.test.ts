@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { applyStudioAction, parseStudioCommand, applyStudioCommand } from './studio-commands';
-import { createStudioObject, parseStudioLayout, type StudioLayout, type StudioPart } from './studio-layout';
+import { createStudioObject, getStudioObjectFootprint, parseStudioLayout, type StudioLayout, type StudioPart } from './studio-layout';
 import { STUDIO_CATALOG, createCatalogObject } from './studio-catalog';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
 import type { FurnitureId } from './room-layout';
@@ -181,6 +181,31 @@ describe('Katalog, import a export návrhu', () => {
     assert.equal(imported.projectName, 'Ložnice');
     assert.equal(imported.env, 'rooftop');
     assert.equal(imported.objects[0]?.name, 'Postel');
+  });
+
+  test('rozměry místnosti lze načíst, ověřit a použít k omezení nábytku', () => {
+    const bed = createCatalogObject(STUDIO_CATALOG.find(entry => entry.id === 'bed')!, 0, 5, 5);
+    const imported = parseStudioLayout({
+      env: 'apartment',
+      roomWidth: 4.8,
+      roomDepth: 3.2,
+      objects: [bed],
+    });
+    assert.ok(imported);
+    assert.equal(imported.roomWidth, 4.8);
+    assert.equal(imported.roomDepth, 3.2);
+    const footprint = getStudioObjectFootprint(imported.objects[0]!);
+    assert.ok(imported.objects[0]!.x + footprint.width / 2 <= 4.8 / 2 + 0.001);
+    assert.ok(imported.objects[0]!.z + footprint.depth / 2 <= 3.2 / 2 + 0.001);
+    assert.equal(parseStudioLayout({ env: 'apartment', roomWidth: 3.9, roomDepth: 3, objects: [] }), null);
+    assert.equal(parseStudioLayout({ env: 'apartment', roomWidth: 6, roomDepth: 8.1, objects: [] }), null);
+  });
+
+  test('starší návrhy bez rozměrů zachovají výchozí půdorys', () => {
+    const imported = parseStudioLayout({ env: 'apartment', objects: [] });
+    assert.ok(imported);
+    assert.equal(imported.roomWidth, 6.4);
+    assert.equal(imported.roomDepth, 2.5);
   });
 
   test('import odmítne duplicitní ID, překročení limitu a vadnou geometrii', () => {
