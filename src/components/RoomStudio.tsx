@@ -271,9 +271,9 @@ export function RoomStudio() {
     const current = currentRef.current.layout;
     let index = 0;
     while (current.objects.some(object => object.id === kind + '-' + index)) index += 1;
-    const object = createStudioObject(kind, index);
-    object.x = Math.min(3.2, object.x + current.objects.filter(item => item.kind === kind).length * .35);
-    const object = constrainObject(object, current.roomWidth, current.roomDepth);
+    const createdObject = createStudioObject(kind, index);
+    createdObject.x = Math.min((current.roomWidth ?? 6.4) / 2 - .5, createdObject.x + current.objects.filter(item => item.kind === kind).length * .35);
+    const object = constrainObject(createdObject, current.roomWidth, current.roomDepth);
     const next = { ...current, objects: [...current.objects, object] };
     commit(next);
     currentRef.current = { layout: next, selectedId: object.id };
