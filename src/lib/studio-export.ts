@@ -72,16 +72,18 @@ export function buildStudioPlanSvg(layout: StudioLayout) {
   }).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
-<rect width="1280" height="610" fill="#171c20"/><text x="60" y="34" fill="#eaf0ec" font-size="22" font-family="Arial" font-weight="700">${safeText(layout.projectName ?? 'Můj pokoj')} · Půdorys</text>
+<rect width="1280" height="640" fill="#171c20"/><text x="60" y="34" fill="#eaf0ec" font-size="22" font-family="Arial" font-weight="700">${safeText(layout.projectName ?? 'Můj pokoj')} · Půdorys</text>
 <text x="60" y="505" fill="#93a09a" font-size="14" font-family="Arial">Technický půdorys · měřítko zachováno · souřadnice v metrech</text>
 <rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#222a2b" stroke="#d8e0db" stroke-width="5"/>${marks}${walls}${objects}${openings}${dimensionMarks}
 <text x="60" y="620" fill="#93a09a" font-size="12" font-family="Arial">Podlaha: ${layout.floorMaterial ?? "oak"} · ROOM AI STUDIO</text></svg>`;
 }
 
 export function buildStudioInventoryCsv(layout: StudioLayout) {
+  const roomWidth = layout.roomWidth ?? 6.4;
+  const roomDepth = layout.roomDepth ?? 2.5;
   const quote = (value: unknown) => {
     const raw = String(value ?? '');
-    const safe = typeof value === 'string' && /^[\\s]*[=+@]/.test(raw) ? "'" + raw : raw;
+    const safe = typeof value === 'string' && /^[\\s]*[=+\\-@]/.test(raw) ? "'" + raw : raw;
     return '"' + safe.replace(/"/g, '""') + '"';
   };
   const rows = [
