@@ -81,7 +81,7 @@ export function applyStudioAction(
     if (!parts || !name) return null;
     const id = nextObjectId(layout, 'custom');
     const customCount = layout.objects.filter(object => object.kind === 'custom').length;
-    const object: StudioObject = constrainObject({
+    const object: StudioObject = fitObject(layout, {
       id,
       kind: 'custom',
       name,
@@ -104,7 +104,7 @@ export function applyStudioAction(
     const parts = sanitizeStudioParts(action.parts);
     if (!target || target.kind !== 'custom' || !parts) return null;
     const name = action.name?.trim().slice(0, 60) || target.name || 'Vlastní model';
-    const updated = constrainObject({ ...target, name, parts, color: parts[0]!.color });
+    const updated = fitObject(layout, { ...target, name, parts, color: parts[0]!.color });
     return {
       layout: { ...layout, objects: layout.objects.map(object => object.id === target.id ? updated : object) },
       selectedId: target.id,
@@ -116,7 +116,7 @@ export function applyStudioAction(
     if (!action.kind) return null;
     const id = nextObjectId(layout, action.kind);
     const base = createStudioObject(action.kind, Number(id.split('-').at(-1) ?? 0));
-    const object = constrainObject({
+    const object = fitObject(layout, {
       ...base,
       id,
       ...(action.x !== undefined ? { x: action.x } : {}),
@@ -143,7 +143,7 @@ export function applyStudioAction(
 
   if (action.operation === 'duplicate') {
     const id = nextObjectId(layout, target.kind);
-    const copy = constrainObject({ ...target, id, x: target.x + 0.5, ...(target.parts ? { parts: target.parts.map(part => ({ ...part })) } : {}) });
+    const copy = fitObject(layout, { ...target, id, x: target.x + 0.5, ...(target.parts ? { parts: target.parts.map(part => ({ ...part })) } : {}) });
     return { layout: { ...layout, objects: [...layout.objects, copy] }, selectedId: copy.id, message: 'Objekt byl zkopírován.' };
   }
 
@@ -178,7 +178,7 @@ export function applyStudioAction(
   }
   if (!Object.keys(patch).length) return null;
 
-  const updated = constrainObject({ ...target, ...patch });
+  const updated = fitObject(layout, { ...target, ...patch });
   return {
     layout: { ...layout, objects: layout.objects.map(object => object.id === target.id ? updated : object) },
     selectedId: target.id,
@@ -205,5 +205,5 @@ export function applyStudioCommand(
     const change = patch[key];
     if (change !== undefined) patch[key] = selected[key] + change;
   }
-  return { layout: { ...layout, objects: layout.objects.map(o => o.id === selected.id ? constrainObject({ ...o, ...patch }) : o) }, selectedId: selected.id, message: 'Změna provedena.' };
+  return { layout: { ...layout, objects: layout.objects.map(o => o.id === selected.id ? fitObject(layout, { ...o, ...patch }) : o) }, selectedId: selected.id, message: 'Změna provedena.' };
 }
