@@ -21,6 +21,7 @@ export type StudioObject = {
   kind: StudioKind;
   name?: string;
   parts?: StudioPart[];
+  assetPath?: string;
   x: number;
   z: number;
   rot: number;
@@ -84,7 +85,7 @@ export function sanitizeStudioParts(parts: unknown): StudioPart[] | null {
   }));
 }
 
-export function parseStudioLayout(value: unknown): StudioLayout | null {
+export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayout | null {
   if (!isRecord(value) || !['cyber', 'park', 'apartment', 'rooftop'].includes(String(value.env)) || !Array.isArray(value.objects) || value.objects.length > 80) return null;
   const roomWidth = value.roomWidth === undefined ? DEFAULT_STUDIO_ROOM_WIDTH : value.roomWidth;
   const roomDepth = value.roomDepth === undefined ? DEFAULT_STUDIO_ROOM_DEPTH : value.roomDepth;
@@ -102,12 +103,20 @@ export function parseStudioLayout(value: unknown): StudioLayout | null {
     if (Number(raw.x) < -12 || Number(raw.x) > 12 || Number(raw.z) < -8 || Number(raw.z) > 8) return null;
     if ([raw.width, raw.height, raw.depth].some(number => Number(number) < .2 || Number(number) > 3)) return null;
     let parts: StudioPart[] | undefined;
+    let assetPath: string | undefined;
     let name: string | undefined;
     if (kind === 'custom') {
       if (typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 60) return null;
-      const parsedParts = sanitizeStudioParts(raw.parts);
-      if (!parsedParts) return null;
-      parts = parsedParts;
+      if (raw.assetPath !== undefined) {
+        if (typeof raw.assetPath !== 'string' || raw.assetPath.length > 160
+          || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.glb$/i.test(raw.assetPath)
+          || !ownerId || !raw.assetPath.startsWith(ownerId + '/')) return null;
+        assetPath = raw.assetPath;
+      }
+      const parsedParts = raw.parts === undefined ? null : sanitizeStudioParts(raw.parts);
+      if (raw.parts !== undefined && !parsedParts) return null;
+      if (!parsedParts && !assetPath) return null;
+      parts = parsedParts ?? undefined;
       name = raw.name.trim();
     }
     const object: StudioObject = {
@@ -115,6 +124,7 @@ export function parseStudioLayout(value: unknown): StudioLayout | null {
       kind: kind as StudioObject['kind'],
       ...(name ? { name } : {}),
       ...(parts ? { parts } : {}),
+      ...(assetPath ? { assetPath } : {}),
       x: Number(raw.x), z: Number(raw.z), rot: Number(raw.rot),
       width: Number(raw.width), height: Number(raw.height), depth: Number(raw.depth),
       color: raw.color, variant: raw.variant, material: raw.material as StudioObject['material'],
