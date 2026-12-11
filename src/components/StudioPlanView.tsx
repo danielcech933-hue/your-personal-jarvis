@@ -228,6 +228,10 @@ export function StudioPlanView({
         return <g key={wall.id} onPointerDown={event => {
           event.stopPropagation();
           if (tool === 'select') onSelect(wall.id);
+          else if (tool === 'door' || tool === 'window') {
+            const point = pointToWorld(event.clientX, event.clientY);
+            if (point) onAddOpening(point, tool);
+          }
         }} style={{ cursor: tool === 'select' ? 'pointer' : 'crosshair' }}>
           <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="#0c1112" strokeWidth={strokeWidth + 4} strokeLinecap="square" />
           {segments.map((segment, index) => {
