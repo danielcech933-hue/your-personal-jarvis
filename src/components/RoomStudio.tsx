@@ -1078,6 +1078,20 @@ export function RoomStudio() {
               <label>Výška · m<input type="number" min="0.4" max="2.7" step="0.05" value={selectedOpening.height} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchOpening(selectedOpening.id, { height: Math.max(.4, Math.min(2.7, n)) }); }} /></label>
               {selectedOpening.type === 'window' && <label>Výška parapetu · m<input type="number" min="0" max="2" step="0.05" value={selectedOpening.sillHeight} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchOpening(selectedOpening.id, { sillHeight: Math.max(0, Math.min(2, n)) }); }} /></label>}
             </div>
+            <label>Poloha od začátku stěny · m<input type="number" min="0.05" step="0.05"
+              max={Math.max(.05, Math.hypot(
+                (layout.walls ?? []).find(wall => wall.id === selectedOpening.wallId)?.end.x ?? 0,
+                (layout.walls ?? []).find(wall => wall.id === selectedOpening.wallId)?.end.z ?? 0,
+              ) + 12)}
+              value={(() => { const wall = (layout.walls ?? []).find(item => item.id === selectedOpening.wallId); return wall ? Number((selectedOpening.position * Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z)).toFixed(2)) : 0; })()}
+              onChange={event => {
+                const n = event.currentTarget.valueAsNumber;
+                const wall = (layout.walls ?? []).find(item => item.id === selectedOpening.wallId);
+                if (wall && Number.isFinite(n)) {
+                  const length = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
+                  patchOpening(selectedOpening.id, { position: Math.max(0, Math.min(1, n / length)) });
+                }
+              }} /></label>
           </div>
         </> : <div className="studio-empty"><MousePointer2 /><p>Vyber stěnu, dveře, okno nebo nábytek</p></div>}
       </aside>
