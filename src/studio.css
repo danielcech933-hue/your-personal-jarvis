@@ -66,7 +66,11 @@
   .studio-header-actions { margin-left: auto; }
   .studio-header-actions button { width: 27px; height: 30px; }
   .studio-save { max-width: 82px; overflow: hidden; }
-  .studio-catalog-items { display: none; }
+  .studio-library>.studio-section-title:not(.studio-catalog-heading) { display: none; }
+  .studio-catalog-heading { display: flex !important; margin: 12px 0 6px; }
+  .studio-catalog-items { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; max-height: 132px; overflow-y: auto; margin: 0; padding: 0 0 4px; }
+  .studio-catalog-item { min-width: 0; padding: 0 5px; }
+  .studio-catalog-item > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .studio-plan-wrap { padding: 18px 5px; }
   .studio-plan-meta { padding: 0 10px; gap: 8px; }
   .studio-plan-meta span:last-child { width: 100%; margin-left: 0; }
