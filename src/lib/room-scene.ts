@@ -1,14 +1,14 @@
 import { ENVIRONMENTS, type RoomLayout } from "@/lib/room-layout";
 
 /** Builds the 3D environment + user furniture. `T` is the lazily imported three module. */
-export function buildRoomScene(T: any, layout: RoomLayout, accentColor: number, dimensions?: { width: number; depth: number }) {
+export function buildRoomScene(T: any, layout: RoomLayout, accentColor: number, dimensions?: { width: number; depth: number }, options?: { studioMode?: boolean }) {
   const env = ENVIRONMENTS[layout.env];
   const group = new T.Group();
   const std = (color: number | string, extra: Record<string, unknown> = {}) => new T.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05, ...extra });
   const add = (geo: any, mat: any, x: number, y: number, z: number, parent = group) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
 
   // Indoor rooms match the measured 6.4 m × 2.5 m studio work area.
-  const outdoor = layout.env === "park" || layout.env === "rooftop";
+  const outdoor = !options?.studioMode && (layout.env === "park" || layout.env === "rooftop");
   const roomWidth = dimensions?.width ?? 6.4;
   const roomDepth = dimensions?.depth ?? 2.5;
   const floorWidth = outdoor ? 14 : dimensions ? roomWidth + 0.8 : 7.2;
@@ -18,17 +18,17 @@ export function buildRoomScene(T: any, layout: RoomLayout, accentColor: number, 
   const trim = std(accentColor, { emissive: accentColor, emissiveIntensity: 0.35, metalness: 0.4 });
   const glass = std(0x12324d, { emissive: 0x0d3350, emissiveIntensity: 0.55, transparent: true, opacity: 0.8, roughness: 0.18 });
 
-  if (env.wall !== null) {
+  if (!options?.studioMode && env.wall !== null) {
     add(new T.PlaneGeometry(floorWidth, 3.4), std(env.wall, { roughness: 0.95 }), 0, 1.7, backWallZ);
     add(new T.PlaneGeometry(2.1, 1.35), layout.env === "apartment" ? std(0x9cc6e8, { emissive: 0x5b87ad, emissiveIntensity: 0.5 }) : glass, 0.7, 1.55, backWallZ + 0.02);
     for (const x of [-0.37, 0.7, 1.77]) add(new T.BoxGeometry(0.04, 1.4, 0.04), layout.env === "apartment" ? std(0xf1e6d2) : trim, x, 1.55, backWallZ + 0.05);
     if (layout.env === "apartment") { const rug = new T.Mesh(new T.CircleGeometry(1.4, 40), std(0x8a5a44, { roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(0.2, 0.005, 0.5); group.add(rug); add(new T.BoxGeometry(1, 1.8, 0.3), std(0x4a3020), -3.2, 0.9, -1.4); }
     else { const rug = new T.Mesh(new T.CircleGeometry(1.5, 48), std(0x16283d, { roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(0.2, 0.005, 0.5); group.add(rug); }
-  } else if (layout.env === "park") {
+  } else if (!options?.studioMode && layout.env === "park") {
     const path = new T.Mesh(new T.PlaneGeometry(1.4, 10), std(0xa89a82, { roughness: 1 })); path.rotation.x = -Math.PI / 2; path.position.set(0.2, 0.006, 0); group.add(path);
     for (const [x, z, s] of [[-4, -3, 1.3], [4.2, -2.6, 1.1], [-2.8, -4, 1.5], [3, -4.2, 1.4], [0.6, -5, 1.2]] as const) { add(new T.CylinderGeometry(0.12 * s, 0.16 * s, 1.4 * s, 10), std(0x5b3d26), x, 0.7 * s, z); add(new T.SphereGeometry(0.8 * s, 16, 12), std(0x2e6b33, { roughness: 1 }), x, 1.7 * s, z); }
     add(new T.BoxGeometry(2.4, 0.9, 0.05), std(0x6b4a2f), 0.4, 0.45, -1.3); // railing / fence
-  } else {
+  } else if (!options?.studioMode) {
     // rooftop: glass railing and skyline
     add(new T.BoxGeometry(8, 1, 0.04), std(0x9fd8ff, { transparent: true, opacity: 0.25, roughness: 0.1 }), 0, 0.5, -1.45);
     add(new T.BoxGeometry(8, 0.04, 0.06), trim, 0, 1.0, -1.45);

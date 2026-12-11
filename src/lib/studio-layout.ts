@@ -1,7 +1,9 @@
 import { loadRoomLayout, presetLayout, clampRoom, type FurnitureId, type RoomEnvironment } from './room-layout';
+import { createDefaultRoomOpenings, createRoomPerimeterWalls, studioWallLength, type StudioOpening, type StudioWall } from './studio-architecture';
 
 export type StudioKind = FurnitureId | 'custom';
 export type StudioMaterial = 'standard' | 'wood' | 'metal' | 'glass';
+export type StudioFloorMaterial = 'oak' | 'tile' | 'concrete' | 'carpet';
 export type StudioPart = {
   shape: 'box' | 'sphere' | 'cylinder';
   x: number;
@@ -32,7 +34,7 @@ export type StudioObject = {
   depth: number;
   material: StudioMaterial;
 };
-export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[]; projectName?: string; roomWidth?: number; roomDepth?: number };
+export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[]; walls: StudioWall[]; openings: StudioOpening[]; projectName?: string; roomWidth?: number; roomDepth?: number; floorMaterial?: StudioFloorMaterial; floorColor?: string };
 export const DEFAULT_STUDIO_ROOM_WIDTH = 6.4;
 export const DEFAULT_STUDIO_ROOM_DEPTH = 2.5;
 const KEY = 'jarvis.room.studio.v1';
@@ -45,7 +47,7 @@ export function createStudioObject(kind: FurnitureId, index: number): StudioObje
 
 export function initialStudio(): StudioLayout {
   const room = loadRoomLayout();
-  return { env: room.env, projectName: 'Můj pokoj', roomWidth: DEFAULT_STUDIO_ROOM_WIDTH, roomDepth: DEFAULT_STUDIO_ROOM_DEPTH, objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => constrainObject({ ...createStudioObject(kind, i), ...room.items[kind] }, DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH)) };
+  return { env: room.env, projectName: 'Můj pokoj', roomWidth: DEFAULT_STUDIO_ROOM_WIDTH, roomDepth: DEFAULT_STUDIO_ROOM_DEPTH, floorMaterial: 'oak', floorColor: '#9b8064', walls: createRoomPerimeterWalls(DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH), openings: createDefaultRoomOpenings(), objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => constrainObject({ ...createStudioObject(kind, i), ...room.items[kind] }, DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH)) };
 }
 
 function isValidStudioPart(value: unknown): value is StudioPart {
@@ -91,10 +93,102 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
   const roomDepth = value.roomDepth === undefined ? DEFAULT_STUDIO_ROOM_DEPTH : value.roomDepth;
   if (typeof roomWidth !== 'number' || !Number.isFinite(roomWidth) || roomWidth < 4 || roomWidth > 12) return null;
   if (typeof roomDepth !== 'number' || !Number.isFinite(roomDepth) || roomDepth < 2.5 || roomDepth > 8) return null;
+  const floorMaterial = value.floorMaterial === undefined ? 'oak' : value.floorMaterial;
+  const floorColor = value.floorColor === undefined ? '#9b8064' : value.floorColor;
+  if (!['oak', 'tile', 'concrete', 'carpet'].includes(String(floorMaterial)) || !isHexColor(floorColor)) return null;
+  const elementIds = new Set<string>();
+  const wallsValue = value.walls;
+  let walls: StudioWall[];
+  if (wallsValue === undefined) {
+    walls = createRoomPerimeterWalls(roomWidth, roomDepth);
+    for (const wall of walls) elementIds.add(wall.id);
+  } else {
+    if (!Array.isArray(wallsValue) || wallsValue.length < 1 || wallsValue.length > 100) return null;
+    const wallIds = new Set<string>();
+    walls = [];
+    for (const raw of wallsValue) {
+      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || wallIds.has(raw.id) || elementIds.has(raw.id)) return null;
+      if (!isRecord(raw.start) || !isRecord(raw.end)) return null;
+      const coords = [raw.start.x, raw.start.z, raw.end.x, raw.end.z, raw.height, raw.thickness];
+      if (!coords.every(number => typeof number === 'number' && Number.isFinite(number))) return null;
+      const wall = {
+        id: raw.id,
+        start: { x: Number(raw.start.x), z: Number(raw.start.z) },
+        end: { x: Number(raw.end.x), z: Number(raw.end.z) },
+        height: Number(raw.height),
+        thickness: Number(raw.thickness),
+        color: raw.color,
+        material: raw.material,
+      } as StudioWall;
+      const inside = (point: { x: number; z: number }) =>
+        point.x >= -roomWidth / 2 - 0.01 && point.x <= roomWidth / 2 + 0.01
+        && point.z >= -roomDepth / 2 - 0.01 && point.z <= roomDepth / 2 + 0.01;
+      if (!inside(wall.start) || !inside(wall.end)
+        || studioWallLength(wall) < 0.4 || studioWallLength(wall) > 20
+        || wall.height < 2 || wall.height > 4
+        || wall.thickness < 0.06 || wall.thickness > 0.4
+        || !isHexColor(raw.color)
+        || !['plaster', 'brick', 'concrete', 'wood', 'glass'].includes(String(raw.material))) return null;
+      wallIds.add(raw.id);
+      elementIds.add(raw.id);
+      walls.push(wall);
+    }
+  }
+
+  const openingsValue = value.openings;
+  const openings: StudioOpening[] = [];
+  if (openingsValue === undefined && value.walls === undefined) {
+    openings.push(...createDefaultRoomOpenings());
+    for (const opening of openings) {
+      if (elementIds.has(opening.id)) return null;
+      elementIds.add(opening.id);
+    }
+  } else if (openingsValue !== undefined) {
+    if (!Array.isArray(openingsValue) || openingsValue.length > 100) return null;
+    const openingIds = new Set<string>();
+    for (const raw of openingsValue) {
+      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 100 || openingIds.has(raw.id) || elementIds.has(raw.id)) return null;
+      if (typeof raw.wallId !== 'string' || !walls.some(wall => wall.id === raw.wallId)) return null;
+      if (raw.type !== 'door' && raw.type !== 'window') return null;
+      const numbers = [raw.position, raw.width, raw.height, raw.sillHeight];
+      if (!numbers.every(number => typeof number === 'number' && Number.isFinite(number))) return null;
+      const wall = walls.find(item => item.id === raw.wallId)!;
+      const wallLength = studioWallLength(wall);
+      const openingCenter = Number(raw.position) * wallLength;
+      if (Number(raw.position) < 0.05 || Number(raw.position) > 0.95
+        || Number(raw.width) < 0.4 || Number(raw.width) > 2.4
+        || Number(raw.width) > wallLength - 0.2
+        || openingCenter - Number(raw.width) / 2 < 0.05
+        || openingCenter + Number(raw.width) / 2 > wallLength - 0.05
+        || Number(raw.height) < 0.4 || Number(raw.height) > wall.height
+        || Number(raw.sillHeight) < 0 || Number(raw.sillHeight) > wall.height - 0.4
+        || Number(raw.sillHeight) + Number(raw.height) > wall.height + 0.001
+        || (raw.type === 'door' && Number(raw.sillHeight) !== 0)) return null;
+      const opening = {
+        id: raw.id,
+        wallId: raw.wallId,
+        type: raw.type,
+        position: Number(raw.position),
+        width: Number(raw.width),
+        height: Number(raw.height),
+        sillHeight: Number(raw.sillHeight),
+      } as StudioOpening;
+      const overlaps = openings.some(existing => {
+        if (existing.wallId !== opening.wallId) return false;
+        const length = studioWallLength(wall);
+        return Math.abs(existing.position * length - opening.position * length) < (existing.width + opening.width) / 2 - 0.01;
+      });
+      if (overlaps) return null;
+      openingIds.add(raw.id);
+      elementIds.add(raw.id);
+      openings.push(opening);
+    }
+  }
+
   const ids = new Set<string>();
   const objects: StudioObject[] = [];
   for (const raw of value.objects) {
-    if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || ids.has(raw.id)) return null;
+    if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || ids.has(raw.id) || elementIds.has(raw.id)) return null;
     const kind = raw.kind;
     if (!['desk', 'sofa', 'decor', 'lamp', 'custom'].includes(String(kind))) return null;
     const numbers = [raw.x, raw.z, raw.rot, raw.width, raw.height, raw.depth];
@@ -130,12 +224,13 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
       color: raw.color, variant: raw.variant, material: raw.material as StudioObject['material'],
     };
     ids.add(raw.id);
+    elementIds.add(raw.id);
     objects.push(constrainObject(object, roomWidth, roomDepth));
   }
   const projectName = typeof value.projectName === 'string' && value.projectName.trim()
     ? value.projectName.trim().slice(0, 60)
     : 'Můj pokoj';
-  return { env: value.env as RoomEnvironment, projectName, roomWidth, roomDepth, objects };
+  return { env: value.env as RoomEnvironment, projectName, roomWidth, roomDepth, floorMaterial: floorMaterial as StudioFloorMaterial, floorColor, walls, openings, objects };
 }
 
 export function loadStudio(): StudioLayout {

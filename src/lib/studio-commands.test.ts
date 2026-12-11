@@ -6,9 +6,15 @@ import { STUDIO_CATALOG, createCatalogObject } from './studio-catalog';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
 import { decodeStudioZip, encodeStudioZip, studioZipCrc32 } from './studio-archive';
 import type { FurnitureId } from './room-layout';
+import { createDefaultRoomOpenings, createRoomPerimeterWalls, studioWallLength as studioWallLengthForTest } from './studio-architecture';
+import { createStudioTemplate, STUDIO_TEMPLATES } from './studio-templates';
 
 const base = (): StudioLayout => ({
   env: 'apartment',
+  roomWidth: 6.4,
+  roomDepth: 2.5,
+  walls: createRoomPerimeterWalls(6.4, 2.5),
+  openings: createDefaultRoomOpenings(),
   objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => createStudioObject(kind, i)),
 });
 
@@ -91,6 +97,118 @@ describe('AI akce ve 3D studiu', () => {
   });
 });
 
+
+describe('AI architektonické akce', () => {
+  test('AI vytvoří příčku v přesných souřadnicích a vybere ji', () => {
+    const result = applyStudioAction(base(), {
+      operation: 'add_wall',
+      startX: -1.2, startZ: 0.1, endX: 1.4, endZ: 0.1,
+      wallHeight: 2.8, thickness: .12, wallMaterial: 'brick',
+    }, null);
+    assert.ok(result);
+    const wall = result.layout.walls.find(item => item.id === result.selectedId);
+    assert.ok(wall);
+    assert.equal(wall.material, 'brick');
+    assert.equal(wall.height, 2.8);
+    assert.ok(Math.abs(studioWallLengthForTest(wall) - 2.6) < 1e-9);
+  });
+
+  test('AI vloží dveře a okno do konkrétní stěny a ověří jejich polohu', () => {
+    const layout = base();
+    const wall = layout.walls.find(item => item.id === 'wall-north')!;
+    const door = applyStudioAction(layout, {
+      operation: 'add_opening', objectId: wall.id, openingType: 'door',
+      position: .25, openingWidth: .9, openingHeight: 2.1,
+    }, null);
+    assert.ok(door);
+    assert.equal(door.layout.openings.at(-1)?.type, 'door');
+    assert.equal(door.layout.openings.at(-1)?.sillHeight, 0);
+    const window = applyStudioAction(door.layout, {
+      operation: 'add_opening', objectId: wall.id, openingType: 'window',
+      position: .42, openingWidth: 1.2, openingHeight: 1.1, sillHeight: .9,
+    }, null);
+    assert.ok(window);
+    assert.equal(window.layout.openings.length, layout.openings.length + 2);
+    assert.equal(window.selectedId, window.layout.openings.at(-1)?.id);
+  });
+
+  test('AI odmítne otvor mimo stěnu a překrývající se otvor', () => {
+    const layout = base();
+    const wall = layout.walls.find(item => item.id === 'wall-north')!;
+    assert.equal(applyStudioAction(layout, { operation: 'add_opening', objectId: 'missing-wall', openingType: 'window' }, null), null);
+    const existing = layout.openings.find(item => item.wallId === wall.id)!;
+    assert.equal(applyStudioAction(layout, {
+      operation: 'add_opening', objectId: wall.id, openingType: 'door',
+      position: existing.position, openingWidth: .9,
+    }, null), null);
+  });
+
+  test('AI upraví stěnu a bezpečně odmítne smazání obvodové stěny', () => {
+    const layout = base();
+    const wall = layout.walls.find(item => item.id === 'wall-custom-0') ?? {
+      ...layout.walls[0]!, id: 'wall-custom-0',
+      start: { x: -1, z: 0 }, end: { x: 1, z: 0 },
+    };
+    const customLayout = { ...layout, walls: [...layout.walls, wall] };
+    const update = applyStudioAction(customLayout, {
+      operation: 'update_wall', objectId: wall.id, wallHeight: 3.2,
+      wallMaterial: 'concrete', wallColor: '#777777',
+    }, null);
+    assert.equal(update?.layout.walls.find(item => item.id === wall.id)?.height, 3.2);
+    assert.equal(update?.layout.walls.find(item => item.id === wall.id)?.material, 'concrete');
+    assert.equal(applyStudioAction(layout, { operation: 'delete_wall', objectId: 'wall-north' }, null), null);
+    const remove = applyStudioAction(customLayout, { operation: 'delete_wall', objectId: wall.id }, null);
+    assert.equal(remove?.layout.walls.some(item => item.id === wall.id), false);
+  });
+
+  test('AI aktualizuje a odstraňuje otvor podle konkrétního ID', () => {
+    const layout = base();
+    const opening = layout.openings[0]!;
+    const updated = applyStudioAction(layout, {
+      operation: 'update_opening', objectId: opening.id, openingWidth: 1.5, sillHeight: 1,
+    }, null);
+    assert.equal(updated?.layout.openings.find(item => item.id === opening.id)?.width, 1.5);
+    const removed = applyStudioAction(updated!.layout, { operation: 'delete_opening', objectId: opening.id }, null);
+    assert.equal(removed?.layout.openings.some(item => item.id === opening.id), false);
+  });
+
+  test('AI změní druh podlahy a její odstín bez změny stavby', () => {
+    const layout = base();
+    const result = applyStudioAction(layout, {
+      operation: 'floor_style', floorMaterial: 'tile', floorColor: '#dedbd2',
+    }, null);
+    assert.equal(result?.layout.floorMaterial, 'tile');
+    assert.equal(result?.layout.floorColor, '#dedbd2');
+    assert.equal(result?.layout.walls.length, layout.walls.length);
+    assert.equal(applyStudioAction(layout, { operation: 'floor_style' }, null), null);
+  });
+
+  test('AI odmítne zmenšení místnosti, které by nechalo příčku mimo půdorys', () => {
+    const layout = base();
+    const partition = { ...layout.walls[0]!, id: 'wall-custom-outside', start: { x: 2.5, z: 0 }, end: { x: 3.1, z: 0 } };
+    const withPartition = { ...layout, walls: [...layout.walls, partition] };
+    assert.equal(applyStudioAction(withPartition, {
+      operation: 'room_dimensions', roomWidth: 4, roomDepth: 2.5,
+    }, null), null);
+    const enlarged = applyStudioAction(withPartition, {
+      operation: 'room_dimensions', roomWidth: 8, roomDepth: 3.5,
+    }, null);
+    assert.ok(enlarged);
+    assert.equal(enlarged.layout.walls.some(wall => wall.id === partition.id), true);
+  });
+
+  test('AI změní rozměry místnosti bez ztráty příček a omezí nábytek', () => {
+    const layout = base();
+    const partition = { ...layout.walls[0]!, id: 'wall-custom-0', start: { x: -1, z: 0 }, end: { x: 1, z: 0 } };
+    const next = applyStudioAction({ ...layout, walls: [...layout.walls, partition] }, {
+      operation: 'room_dimensions', roomWidth: 8, roomDepth: 3.5,
+    }, null);
+    assert.equal(next?.layout.roomWidth, 8);
+    assert.equal(next?.layout.roomDepth, 3.5);
+    assert.equal(next?.layout.walls.some(item => item.id === partition.id), true);
+    assert.equal(next?.layout.walls.find(item => item.id === 'wall-north')?.end.x, 4);
+  });
+});
 
 describe('AI vlastní 3D modely', () => {
   const chairParts: StudioPart[] = [
@@ -198,6 +316,8 @@ describe('Katalog, import a export návrhu', () => {
     const source: StudioLayout = {
       env: 'rooftop',
       projectName: 'Ložnice',
+      walls: createRoomPerimeterWalls(6.4, 2.5),
+      openings: createDefaultRoomOpenings(),
       objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0, 0.5, 0.2)],
     };
     const imported = parseStudioLayout(JSON.parse(JSON.stringify(source)) as unknown);
@@ -225,11 +345,31 @@ describe('Katalog, import a export návrhu', () => {
     assert.equal(parseStudioLayout({ env: 'apartment', roomWidth: 6, roomDepth: 8.1, objects: [] }), null);
   });
 
-  test('starší návrhy bez rozměrů zachovají výchozí půdorys', () => {
+  test('starší návrhy bez rozměrů a materiálu podlahy zachovají výchozí půdorys', () => {
     const imported = parseStudioLayout({ env: 'apartment', objects: [] });
     assert.ok(imported);
     assert.equal(imported.roomWidth, 6.4);
     assert.equal(imported.roomDepth, 2.5);
+    assert.equal(imported.floorMaterial, 'oak');
+    assert.equal(imported.floorColor, '#9b8064');
+    assert.equal(parseStudioLayout({ env: 'apartment', floorMaterial: 'unknown', objects: [] }), null);
+    assert.equal(parseStudioLayout({ env: 'apartment', floorColor: 'red', objects: [] }), null);
+  });
+
+  test('import odmítne ID kolidující mezi stěnou, otvorem a nábytkem', () => {
+    const object = createCatalogObject(STUDIO_CATALOG[0]!, 0);
+    assert.equal(parseStudioLayout({
+      env: 'apartment',
+      walls: createRoomPerimeterWalls(6.4, 2.5),
+      openings: createDefaultRoomOpenings(),
+      objects: [{ ...object, id: 'wall-north' }],
+    }), null);
+    assert.equal(parseStudioLayout({
+      env: 'apartment',
+      walls: createRoomPerimeterWalls(6.4, 2.5),
+      openings: createDefaultRoomOpenings().map(opening => ({ ...opening, id: 'desk-0' })),
+      objects: [createStudioObject('desk', 0)],
+    }), null);
   });
 
   test('import odmítne duplicitní ID, překročení limitu a vadnou geometrii', () => {
@@ -244,6 +384,12 @@ describe('Katalog, import a export návrhu', () => {
     const layout: StudioLayout = {
       env: 'apartment',
       projectName: '<Můj pokoj>',
+      roomWidth: 8,
+      roomDepth: 4,
+      floorMaterial: 'tile',
+      floorColor: '#dedbd2',
+      walls: createRoomPerimeterWalls(8, 4),
+      openings: createDefaultRoomOpenings(),
       objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0)],
     };
     const svg = buildStudioPlanSvg(layout);
@@ -252,6 +398,15 @@ describe('Katalog, import a export návrhu', () => {
     assert.match(svg, /Půdorys/);
     assert.match(csv, /Název/);
     assert.match(csv, /Postel/);
+    assert.match(svg, /8\.00 m/);
+    assert.match(svg, /4\.00 m/);
+    assert.match(svg, /měřítko zachováno/);
+    assert.match(svg, /Podlaha: tile/);
+    assert.match(csv, /Místnost/);
+    assert.match(csv, /tile/);
+    assert.match(csv, /#dedbd2/);
+    const formulaSafeCsv = buildStudioInventoryCsv({ ...layout, projectName: '=HYPERLINK("https://example.invalid","click")' });
+    assert.match(formulaSafeCsv, /'=HYPERLINK/);
   });
 });
 
@@ -287,5 +442,27 @@ describe('Přenosný ZIP archiv ROOM AI STUDIO', () => {
     const broken = archive.slice();
     broken[40] = broken[40]! ^ 0xff;
     assert.throws(() => decodeStudioZip(broken), /Kontrolní součet/);
+  });
+});
+
+describe('Profesionální šablony místností', () => {
+  test('každá šablona vytvoří validní kompletní projekt se stěnami a otvory', () => {
+    for (const template of STUDIO_TEMPLATES) {
+      const layout = createStudioTemplate(template.id);
+      const parsed = parseStudioLayout(JSON.parse(JSON.stringify(layout)) as unknown);
+      assert.ok(parsed, 'Šablona není validní: ' + template.id);
+      assert.equal(parsed.projectName, template.label);
+      assert.equal(parsed.walls.length, 4);
+      assert.equal(parsed.openings.length, 2);
+      assert.ok(parsed.objects.length >= 4);
+      assert.ok(parsed.objects.every(object => Number.isFinite(object.x) && Number.isFinite(object.z)));
+    }
+  });
+
+  test('šablony mají rozlišitelné názvy, rozměry a vybavení', () => {
+    const ids = STUDIO_TEMPLATES.map(template => template.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.notDeepEqual(createStudioTemplate('bedroom').objects.map(object => object.name), createStudioTemplate('office').objects.map(object => object.name));
+    assert.ok(createStudioTemplate('kitchen').objects.filter(object => object.name === 'Židle').length >= 4);
   });
 });
