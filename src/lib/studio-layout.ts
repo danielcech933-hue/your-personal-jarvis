@@ -96,16 +96,18 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
   const floorMaterial = value.floorMaterial === undefined ? 'oak' : value.floorMaterial;
   const floorColor = value.floorColor === undefined ? '#9b8064' : value.floorColor;
   if (!['oak', 'tile', 'concrete', 'carpet'].includes(String(floorMaterial)) || !isHexColor(floorColor)) return null;
+  const elementIds = new Set<string>();
   const wallsValue = value.walls;
   let walls: StudioWall[];
   if (wallsValue === undefined) {
     walls = createRoomPerimeterWalls(roomWidth, roomDepth);
+    for (const wall of walls) elementIds.add(wall.id);
   } else {
     if (!Array.isArray(wallsValue) || wallsValue.length < 1 || wallsValue.length > 100) return null;
     const wallIds = new Set<string>();
     walls = [];
     for (const raw of wallsValue) {
-      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || wallIds.has(raw.id)) return null;
+      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || wallIds.has(raw.id) || elementIds.has(raw.id)) return null;
       if (!isRecord(raw.start) || !isRecord(raw.end)) return null;
       const coords = [raw.start.x, raw.start.z, raw.end.x, raw.end.z, raw.height, raw.thickness];
       if (!coords.every(number => typeof number === 'number' && Number.isFinite(number))) return null;
@@ -128,6 +130,7 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
         || !isHexColor(raw.color)
         || !['plaster', 'brick', 'concrete', 'wood', 'glass'].includes(String(raw.material))) return null;
       wallIds.add(raw.id);
+      elementIds.add(raw.id);
       walls.push(wall);
     }
   }
@@ -140,7 +143,7 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
     if (!Array.isArray(openingsValue) || openingsValue.length > 100) return null;
     const openingIds = new Set<string>();
     for (const raw of openingsValue) {
-      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 100 || openingIds.has(raw.id)) return null;
+      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 100 || openingIds.has(raw.id) || elementIds.has(raw.id)) return null;
       if (typeof raw.wallId !== 'string' || !walls.some(wall => wall.id === raw.wallId)) return null;
       if (raw.type !== 'door' && raw.type !== 'window') return null;
       const numbers = [raw.position, raw.width, raw.height, raw.sillHeight];
@@ -173,6 +176,7 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
       });
       if (overlaps) return null;
       openingIds.add(raw.id);
+      elementIds.add(raw.id);
       openings.push(opening);
     }
   }
@@ -180,7 +184,7 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
   const ids = new Set<string>();
   const objects: StudioObject[] = [];
   for (const raw of value.objects) {
-    if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || ids.has(raw.id)) return null;
+    if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || ids.has(raw.id) || elementIds.has(raw.id)) return null;
     const kind = raw.kind;
     if (!['desk', 'sofa', 'decor', 'lamp', 'custom'].includes(String(kind))) return null;
     const numbers = [raw.x, raw.z, raw.rot, raw.width, raw.height, raw.depth];
@@ -216,6 +220,7 @@ export function parseStudioLayout(value: unknown, ownerId?: string): StudioLayou
       color: raw.color, variant: raw.variant, material: raw.material as StudioObject['material'],
     };
     ids.add(raw.id);
+    elementIds.add(raw.id);
     objects.push(constrainObject(object, roomWidth, roomDepth));
   }
   const projectName = typeof value.projectName === 'string' && value.projectName.trim()
