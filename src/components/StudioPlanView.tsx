@@ -187,7 +187,7 @@ export function StudioPlanView({
     <svg
       ref={svgRef}
       className="studio-plan-svg"
-      viewBox={\`0 0 \${VIEW_WIDTH} \${VIEW_HEIGHT}\`}
+      viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
       role="img"
       aria-label="Půdorys místnosti, stěn, dveří, oken a nábytku"
       onPointerDown={pointerDown}
@@ -197,7 +197,7 @@ export function StudioPlanView({
     >
       <defs>
         <pattern id="studio-plan-grid" width={patternWidth} height={patternHeight} patternUnits="userSpaceOnUse">
-          <path d={\`M \${patternWidth} 0 L 0 0 0 \${patternHeight}\`} fill="none" stroke="#45514c" strokeWidth="1" opacity=".55" />
+          <path d={`M ${patternWidth} 0 L 0 0 0 ${patternHeight}`} fill="none" stroke="#45514c" strokeWidth="1" opacity=".55" />
         </pattern>
         <filter id="studio-plan-shadow" x="-30%" y="-30%" width="160%" height="160%">
           <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000" floodOpacity=".35" />
@@ -211,13 +211,13 @@ export function StudioPlanView({
       {Array.from({ length: 7 }, (_, index) => {
         const x = LEFT + (index / 6) * WIDTH;
         return <g key={'x-' + index}>
-          <path d={\`M \${x} \${TOP - 5} v5\`} stroke="#91dcb9" />
+          <path d={`M ${x} ${TOP - 5} v5`} stroke="#91dcb9" />
           <text x={x} y={TOP + HEIGHT + 18} textAnchor="middle" fill="#87938d" fontSize="9">
             {(minX + index * roomWidth / 6).toFixed(1)}
           </text>
         </g>;
       })}
-      <text x="14" y={TOP + HEIGHT / 2} transform={\`rotate(-90 14 \${TOP + HEIGHT / 2})\`} fill="#87938d" fontSize="9" textAnchor="middle">Z · metry</text>
+      <text x="14" y={TOP + HEIGHT / 2} transform={`rotate(-90 14 ${TOP + HEIGHT / 2})`} fill="#87938d" fontSize="9" textAnchor="middle">Z · metry</text>
 
       {(layout.walls ?? []).map(wall => {
         const segments = getStudioWallPlanSegments(wall, layout.openings ?? []);
@@ -270,13 +270,13 @@ export function StudioPlanView({
         const height = size.depth / roomDepth * HEIGHT;
         const isSelected = object.id === selectedId;
         const label = object.kind === 'custom' ? object.name || 'Vlastní model' : object.kind === 'desk' ? 'Stůl' : object.kind === 'sofa' ? 'Sezení' : object.kind === 'lamp' ? 'Světlo' : 'Dekorace';
-        return <g key={object.id} transform={\`translate(\${x} \${y}) rotate(\${-object.rot * 180 / Math.PI})\`}
+        return <g key={object.id} transform={`translate(${x} ${y}) rotate(${-object.rot * 180 / Math.PI})`}
           onPointerDown={event => startObject(event, object.id)} className="studio-plan-object" style={{ cursor: tool === 'select' ? 'grab' : 'crosshair' }}>
           <rect x={-width / 2} y={-height / 2} width={width} height={height} rx="5"
             fill={object.color} fillOpacity={isSelected ? .95 : .72}
             stroke={isSelected ? '#91dcb9' : '#c4cec7'} strokeWidth={isSelected ? 3 : 1.25}
             filter="url(#studio-plan-shadow)" />
-          <path d={\`M \${-width / 2 + 5} \${-height / 2 + 5} h\${Math.max(0, width - 10)}\`} stroke="#ffffff" strokeOpacity=".2" strokeWidth="1" />
+          <path d={`M ${-width / 2 + 5} ${-height / 2 + 5} h${Math.max(0, width - 10)}`} stroke="#ffffff" strokeOpacity=".2" strokeWidth="1" />
           <text x="0" y="3" textAnchor="middle" fill="#101819" fontSize="10" fontWeight="700" pointerEvents="none">
             {label.length > 18 ? label.slice(0, 17) + '…' : label}
           </text>
