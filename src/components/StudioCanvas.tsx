@@ -41,6 +41,88 @@ export function StudioCanvas(props: Props) {
       const objects = new Map<string, Three.Object3D>();
       const wallObjects = new Map<string, Three.Object3D>();
       const wallTextures = new Map<string, Three.Texture>();
+      const floorTextures = new Map<string, Three.Texture>();
+      const createFloorTexture = (kind: NonNullable<StudioLayout['floorMaterial']>) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const context = canvas.getContext('2d');
+        if (!context) return null;
+        const random = (seed: number) => {
+          let value = seed >>> 0;
+          return () => {
+            value = (value * 1664525 + 1013904223) >>> 0;
+            return value / 4294967296;
+          };
+        };
+        const rand = random(kind.length * 313 + 17);
+        if (kind === 'oak') {
+          context.fillStyle = '#c9b9a2';
+          context.fillRect(0, 0, 512, 512);
+          for (let row = 0; row < 8; row += 1) {
+            const y = row * 64;
+            const offset = row % 2 ? -64 : 0;
+            for (let column = -1; column < 5; column += 1) {
+              const x = column * 128 + offset;
+              const shade = Math.round(178 + rand() * 42);
+              context.fillStyle = `rgb(${shade} ${shade - 22} ${shade - 43})`;
+              context.fillRect(x + 2, y + 2, 124, 60);
+              context.strokeStyle = 'rgba(80,54,31,.18)';
+              for (let grain = 0; grain < 5; grain += 1) {
+                const gy = y + 8 + rand() * 48;
+                context.beginPath();
+                context.moveTo(x + 5, gy);
+                context.bezierCurveTo(x + 36, gy - 4, x + 84, gy + 4, x + 122, gy);
+                context.stroke();
+              }
+              context.strokeStyle = 'rgba(255,255,255,.16)';
+              context.strokeRect(x + 3, y + 3, 122, 58);
+            }
+          }
+        } else if (kind === 'tile') {
+          context.fillStyle = '#d1cdc4';
+          context.fillRect(0, 0, 512, 512);
+          for (let row = 0; row < 4; row += 1) {
+            for (let column = 0; column < 4; column += 1) {
+              const shade = Math.round(218 + rand() * 18);
+              context.fillStyle = `rgb(${shade} ${shade - 2} ${shade - 8})`;
+              context.fillRect(column * 128 + 3, row * 128 + 3, 122, 122);
+              context.strokeStyle = 'rgba(255,255,255,.2)';
+              context.strokeRect(column * 128 + 7, row * 128 + 7, 114, 114);
+            }
+          }
+        } else {
+          const image = context.createImageData(512, 512);
+          for (let i = 0; i < image.data.length; i += 4) {
+            const shade = kind === 'concrete' ? Math.round(155 + rand() * 70) : Math.round(172 + rand() * 48);
+            image.data[i] = shade;
+            image.data[i + 1] = shade;
+            image.data[i + 2] = shade;
+            image.data[i + 3] = 255;
+          }
+          context.putImageData(image, 0, 0);
+          if (kind === 'carpet') {
+            context.fillStyle = 'rgba(60,60,60,.09)';
+            for (let i = 0; i < 1800; i += 1) {
+              const x = rand() * 512;
+              const y = rand() * 512;
+              context.fillRect(x, y, 1, 1);
+            }
+          }
+        }
+        const texture = new T.CanvasTexture(canvas);
+        texture.colorSpace = T.SRGBColorSpace;
+        texture.wrapS = T.RepeatWrapping;
+        texture.wrapT = T.RepeatWrapping;
+        texture.repeat.set(kind === 'tile' ? 1.4 : 2.4, kind === 'tile' ? 1.4 : 2.4);
+        texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        texture.needsUpdate = true;
+        return texture;
+      };
+      for (const kind of ['oak', 'tile', 'concrete', 'carpet'] as const) {
+        const texture = createFloorTexture(kind);
+        if (texture) floorTextures.set(kind, texture);
+      }
       const createWallTexture = (kind: StudioWall['material']) => {
         const canvas = document.createElement('canvas');
         canvas.width = 256;
@@ -240,6 +322,22 @@ export function StudioCanvas(props: Props) {
         const dimensions = { width: layout.roomWidth ?? 6.4, depth: layout.roomDepth ?? 2.5 };
         const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba, dimensions, { studioMode: true });
         room = base.group as Three.Group;
+        const floorMesh = room.children.find(child => child instanceof T.Mesh && child.geometry.type === 'PlaneGeometry') as Three.Mesh | undefined;
+        if (floorMesh) {
+          const oldMaterials = Array.isArray(floorMesh.material) ? floorMesh.material : [floorMesh.material];
+          oldMaterials.forEach(material => material.dispose());
+          const floorKind = layout.floorMaterial ?? 'oak';
+          const floorTexture = floorTextures.get(floorKind);
+          floorMesh.material = new T.MeshStandardMaterial({
+            color: layout.floorColor ?? '#9b8064',
+            map: floorTexture,
+            bumpMap: floorTexture,
+            bumpScale: floorKind === 'tile' ? .003 : floorKind === 'carpet' ? .012 : .006,
+            roughness: floorKind === 'tile' ? .58 : floorKind === 'oak' ? .76 : .94,
+            metalness: 0,
+          });
+          floorMesh.receiveShadow = true;
+        }
         const oldFurniture = room.children.find(child => child instanceof T.Group);
         if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
         for (const wall of layout.walls ?? []) {
@@ -368,7 +466,7 @@ export function StudioCanvas(props: Props) {
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
       resize(); resetCamera(); rebuild();
-      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; latest.current.exportRenderPackRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } wallTextures.forEach(texture => texture.dispose()); wallTextures.clear(); renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; latest.current.exportRenderPackRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } wallTextures.forEach(texture => texture.dispose()); wallTextures.clear(); floorTextures.forEach(texture => texture.dispose()); floorTextures.clear(); renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
     })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
     return () => { disposed = true; cleanup(); };
   }, []);
