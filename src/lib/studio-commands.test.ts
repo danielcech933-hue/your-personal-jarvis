@@ -203,6 +203,8 @@ describe('Katalog, import a export návrhu', () => {
     const source: StudioLayout = {
       env: 'rooftop',
       projectName: 'Ložnice',
+      walls: createRoomPerimeterWalls(6.4, 2.5),
+      openings: createDefaultRoomOpenings(),
       objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0, 0.5, 0.2)],
     };
     const imported = parseStudioLayout(JSON.parse(JSON.stringify(source)) as unknown);
@@ -249,6 +251,8 @@ describe('Katalog, import a export návrhu', () => {
     const layout: StudioLayout = {
       env: 'apartment',
       projectName: '<Můj pokoj>',
+      walls: createRoomPerimeterWalls(6.4, 2.5),
+      openings: createDefaultRoomOpenings(),
       objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0)],
     };
     const svg = buildStudioPlanSvg(layout);
