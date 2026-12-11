@@ -11,8 +11,9 @@
 - [x] Import/export JSON s validací, export SVG půdorysu a CSV seznamu nábytku.
 - [x] Nastavitelné rozměry místnosti (šířka 4–12 m, hloubka 2,5–8 m) synchronizované mezi 2D, 3D a AI.
 - [x] Cloudové načítání a automatické ukládání hlavního návrhu vázané na účet, se Supabase RLS a lokální zálohou.
-- [ ] Správa více samostatných projektů v cloudu.
-- [ ] Import externích GLB/GLTF modelů.
+- [x] Správa více samostatných cloudových projektů (vytvoření, přepnutí, přejmenování, smazání).
+- [x] Soukromý import a vykreslení GLB 2.0 modelů s validačními limity a RLS úložištěm.
+- [ ] Kompletní přenosný export projektu včetně binárních GLB assetů.
 - [ ] Fotorealistické cloudové renderování.
 - [ ] Ruční ověření všech interakcí v prohlížeči a desktopu/mobilu.
 
