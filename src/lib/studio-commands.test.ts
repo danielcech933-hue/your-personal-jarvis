@@ -174,6 +174,25 @@ describe('Katalog, import a export návrhu', () => {
     }
   });
 
+  test('vlastní GLB model je přijat jen pod cestou přihlášeného vlastníka', () => {
+    const owner = '12345678-1234-1234-1234-123456789abc';
+    const modelId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const scene = {
+      env: 'apartment',
+      objects: [{
+        id: 'glb-' + modelId,
+        kind: 'custom',
+        name: 'Moderní křeslo',
+        assetPath: owner + '/' + modelId + '.glb',
+        x: 0, z: 0, rot: 0, color: '#ffffff', variant: 'glb',
+        width: 1, height: 1, depth: 1, material: 'standard',
+      }],
+    };
+    assert.ok(parseStudioLayout(scene, owner));
+    assert.equal(parseStudioLayout(scene), null);
+    assert.equal(parseStudioLayout(scene, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), null);
+  });
+
   test('import validního návrhu zachová scénu a název projektu', () => {
     const source: StudioLayout = {
       env: 'rooftop',
