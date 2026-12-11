@@ -141,7 +141,7 @@ export function RoomStudio() {
     try {
       const remote = await loadPrivateStudioProject(session, projectId);
       if (!remote) throw new Error('Projekt v cloudu nebyl nalezen.');
-      const parsed = parseStudioLayout(remote.scene);
+      const parsed = parseStudioLayout(remote.scene, session.user.id);
       if (!parsed) throw new Error('Projekt obsahuje neplatná data.');
       const next = { ...parsed, projectName: remote.project_name };
       const nextSelected = next.objects[0]?.id ?? null;
