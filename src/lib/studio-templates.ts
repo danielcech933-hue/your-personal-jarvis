@@ -74,6 +74,8 @@ export function createStudioTemplate(id: StudioTemplateId): StudioLayout {
   return {
     env: 'apartment',
     projectName: template.label,
+    floorMaterial: id === 'office' ? 'concrete' : id === 'kitchen' ? 'tile' : 'oak',
+    floorColor: id === 'kitchen' ? '#d9d4c9' : id === 'office' ? '#a8a39b' : '#9b8064',
     roomWidth: template.width,
     roomDepth: template.depth,
     walls: createRoomPerimeterWalls(template.width, template.depth),
