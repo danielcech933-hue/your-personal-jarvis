@@ -1,7 +1,9 @@
 import { describe, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { applyStudioAction, parseStudioCommand, applyStudioCommand } from './studio-commands';
-import { createStudioObject, type StudioLayout, type StudioPart } from './studio-layout';
+import { createStudioObject, parseStudioLayout, type StudioLayout, type StudioPart } from './studio-layout';
+import { STUDIO_CATALOG, createCatalogObject } from './studio-catalog';
+import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
 import type { FurnitureId } from './room-layout';
 
 const base = (): StudioLayout => ({
@@ -152,5 +154,54 @@ describe('AI úpravy vlastních modelů', () => {
     assert.equal(updated.layout.objects.filter(object => object.kind === 'custom').length, 1);
     assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.name, 'Židle s područkami');
     assert.equal(updated.layout.objects.find(object => object.id === created.selectedId)?.parts?.length, 3);
+  });
+});
+
+
+describe('Katalog, import a export návrhu', () => {
+  test('každá položka katalogu vytvoří validní editovatelný model', () => {
+    for (const [index, entry] of STUDIO_CATALOG.entries()) {
+      const object = createCatalogObject(entry, index);
+      const parsed = parseStudioLayout({ env: 'apartment', projectName: 'Test', objects: [object] });
+      assert.ok(parsed, 'Neplatný katalogový objekt: ' + entry.id);
+      assert.equal(parsed.objects[0]?.kind, 'custom');
+      assert.equal(parsed.objects[0]?.name, entry.label);
+      assert.ok((parsed.objects[0]?.parts?.length ?? 0) >= 1);
+    }
+  });
+
+  test('import validního návrhu zachová scénu a název projektu', () => {
+    const source: StudioLayout = {
+      env: 'rooftop',
+      projectName: 'Ložnice',
+      objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0, 0.5, 0.2)],
+    };
+    const imported = parseStudioLayout(JSON.parse(JSON.stringify(source)) as unknown);
+    assert.ok(imported);
+    assert.equal(imported.projectName, 'Ložnice');
+    assert.equal(imported.env, 'rooftop');
+    assert.equal(imported.objects[0]?.name, 'Postel');
+  });
+
+  test('import odmítne duplicitní ID, překročení limitu a vadnou geometrii', () => {
+    const object = createCatalogObject(STUDIO_CATALOG[0]!, 0);
+    assert.equal(parseStudioLayout({ env: 'apartment', objects: [object, object] }), null);
+    assert.equal(parseStudioLayout({ env: 'apartment', objects: Array.from({ length: 81 }, (_, i) => ({ ...createStudioObject('desk', i), id: 'desk-' + i })) }), null);
+    const invalid = { ...object, parts: [{ ...object.parts![0]!, width: 999 }] };
+    assert.equal(parseStudioLayout({ env: 'apartment', objects: [invalid] }), null);
+  });
+
+  test('půdorys a soupis nábytku se exportují v bezpečném formátu', () => {
+    const layout: StudioLayout = {
+      env: 'apartment',
+      projectName: '<Můj pokoj>',
+      objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0)],
+    };
+    const svg = buildStudioPlanSvg(layout);
+    const csv = buildStudioInventoryCsv(layout);
+    assert.match(svg, /&lt;Můj pokoj&gt;/);
+    assert.match(svg, /Půdorys/);
+    assert.match(csv, /Název/);
+    assert.match(csv, /Postel/);
   });
 });
