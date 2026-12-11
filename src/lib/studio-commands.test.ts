@@ -7,6 +7,7 @@ import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
 import { decodeStudioZip, encodeStudioZip, studioZipCrc32 } from './studio-archive';
 import type { FurnitureId } from './room-layout';
 import { createDefaultRoomOpenings, createRoomPerimeterWalls, studioWallLength as studioWallLengthForTest } from './studio-architecture';
+import { createStudioTemplate, STUDIO_TEMPLATES } from './studio-templates';
 
 const base = (): StudioLayout => ({
   env: 'apartment',
@@ -383,5 +384,27 @@ describe('Přenosný ZIP archiv ROOM AI STUDIO', () => {
     const broken = archive.slice();
     broken[40] = broken[40]! ^ 0xff;
     assert.throws(() => decodeStudioZip(broken), /Kontrolní součet/);
+  });
+});
+
+describe('Profesionální šablony místností', () => {
+  test('každá šablona vytvoří validní kompletní projekt se stěnami a otvory', () => {
+    for (const template of STUDIO_TEMPLATES) {
+      const layout = createStudioTemplate(template.id);
+      const parsed = parseStudioLayout(JSON.parse(JSON.stringify(layout)) as unknown);
+      assert.ok(parsed, 'Šablona není validní: ' + template.id);
+      assert.equal(parsed.projectName, template.label);
+      assert.equal(parsed.walls.length, 4);
+      assert.equal(parsed.openings.length, 2);
+      assert.ok(parsed.objects.length >= 4);
+      assert.ok(parsed.objects.every(object => Number.isFinite(object.x) && Number.isFinite(object.z)));
+    }
+  });
+
+  test('šablony mají rozlišitelné názvy, rozměry a vybavení', () => {
+    const ids = STUDIO_TEMPLATES.map(template => template.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.notDeepEqual(createStudioTemplate('bedroom').objects.map(object => object.name), createStudioTemplate('office').objects.map(object => object.name));
+    assert.ok(createStudioTemplate('kitchen').objects.filter(object => object.name === 'Židle').length >= 4);
   });
 });
