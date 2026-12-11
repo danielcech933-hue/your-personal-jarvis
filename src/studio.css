@@ -121,3 +121,24 @@
   .studio-header-actions { order: 3; }
   .studio-save { order: 4; margin-left: auto; max-width: 100px; }
 }
+
+
+/* Room construction tools */
+.studio-architecture-list { display:flex; flex-direction:column; gap:3px; max-height:220px; overflow-y:auto; margin:-8px 0 16px; }
+.studio-architecture-list .studio-object { min-height:32px; height:32px; gap:8px; padding-inline:7px; }
+.studio-architecture-list .studio-object>span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+.studio-wall-swatch { display:inline-block; width:12px; height:12px; flex:0 0 12px; border:1px solid #d5ded8; border-radius:2px; }
+.studio-opening-mark { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; flex:0 0 16px; border:1px solid var(--primary); border-radius:3px; color:var(--primary); font-size:9px; font-weight:700; }
+.studio-architecture-heading { margin-top:12px; margin-bottom:18px; }
+.studio-toolbar { z-index:2; }
+.studio-plan-svg { cursor:crosshair; }
+.studio-plan-object { cursor:grab; }
+.studio-property-group input:disabled { opacity:.55; cursor:not-allowed; }
+@media(max-width:1000px) {
+  .studio-architecture-list { max-height:150px; }
+}
+@media(max-width:700px) {
+  .studio-architecture-heading,.studio-architecture-list { display:none; }
+  .studio-toolbar { max-width:calc(100% - 16px); gap:3px; }
+  .studio-toolbar button[data-size="sm"] { padding-inline:5px; font-size:9px; }
+}
