@@ -173,3 +173,11 @@
   .studio-floor-settings select { height:30px; margin-top:4px; }
   .studio-floor-settings .studio-color { margin-top:8px; }
 }
+
+.studio-catalog-filters { display:grid; grid-template-columns:1fr; gap:5px; margin:-9px 0 9px; }
+.studio-catalog-filters input,.studio-catalog-filters select { margin:0; height:31px; min-height:31px; padding:5px 7px; font-size:10px; }
+.studio-catalog-empty { padding:12px 6px; color:var(--muted-foreground); font-size:9px; line-height:1.45; }
+@media(max-width:700px) {
+  .studio-catalog-filters { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:5px; margin:0 0 6px; }
+  .studio-catalog-filters input,.studio-catalog-filters select { height:30px; min-height:30px; padding:4px 5px; }
+}
