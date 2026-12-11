@@ -5,7 +5,7 @@ import { buildCustomStudioModel } from '@/lib/studio-geometry';
 import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
 
-type Props = { layout: StudioLayout; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
@@ -99,13 +99,13 @@ export function StudioCanvas(props: Props) {
         down = { x:event.clientX,y:event.clientY };
         if (event.button !== 0 || latest.current.mode !== 'move') return;
         const id = hit(event); if (!id) return;
-        dragging = id; controls.enabled = false; latest.current.onSelect(id);
+        dragging = id; controls.enabled = false; latest.current.onSelect(id); latest.current.onMoveStart?.();
         const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); const model = objects.get(id);
         if (point && model) offset = point.sub(model.position);
         renderer.domElement.setPointerCapture(event.pointerId);
       };
-      const onMove = (event: PointerEvent) => { if (!dragging) return; ray(event); const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); if (point) latest.current.onMove(dragging,point.x-offset.x,point.z-offset.z); };
-      const onUp = (event: PointerEvent) => { if (!dragging && Math.hypot(event.clientX-down.x,event.clientY-down.y) < 5 && event.button === 0) latest.current.onSelect(hit(event) ?? null); dragging = null; controls.enabled = true; };
+      const onMove = (event: PointerEvent) => { if (!dragging) return; ray(event); const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); if (point) { let x = point.x-offset.x; let z = point.z-offset.z; if (latest.current.snapToGrid) { x = Math.round(x * 10) / 10; z = Math.round(z * 10) / 10; } latest.current.onMove(dragging,x,z); } };
+      const onUp = (event: PointerEvent) => { const wasDragging = Boolean(dragging); if (!wasDragging && Math.hypot(event.clientX-down.x,event.clientY-down.y) < 5 && event.button === 0) latest.current.onSelect(hit(event) ?? null); if (wasDragging) latest.current.onMoveEnd?.(); dragging = null; controls.enabled = true; };
       controls.addEventListener('change',render);
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
