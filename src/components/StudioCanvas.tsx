@@ -36,14 +36,14 @@ export function StudioCanvas(props: Props) {
       scene.add(new T.HemisphereLight(0xe6efff, 0x77716a, 2.5));
       const light = new T.DirectionalLight(0xffefd8, 3); light.position.set(2,7,4); light.castShadow = true; light.shadow.mapSize.set(1024,1024); light.shadow.camera.left = -8; light.shadow.camera.right = 8; light.shadow.camera.top = 8; light.shadow.camera.bottom = -8; scene.add(light);
       let room: Three.Group | null = null;
-      let selection: Three.BoxHelper | null = null;
+      const selectionRef: { current: Three.BoxHelper | null } = { current: null };
       const objects = new Map<string, Three.Object3D>();
       const disposeTree = (root: Three.Object3D) => root.traverse(node => { if (node instanceof T.Mesh) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
       function render() { if (!disposed) renderer.render(scene, camera); }
       function rebuild() {
         const version = ++rebuildVersion;
         if (room) { scene.remove(room); disposeTree(room); }
-        if (selection) { scene.remove(selection); selection.geometry.dispose(); selection.material.dispose(); selection = null; }
+        if (selectionRef.current) { scene.remove(selectionRef.current); selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); selectionRef.current = null; }
         objects.clear();
         const layout = latest.current.layout;
         const dimensions = { width: layout.roomWidth ?? 6.4, depth: layout.roomDepth ?? 2.5 };
@@ -131,7 +131,7 @@ export function StudioCanvas(props: Props) {
                     }
                   });
                   modelGroup.add(gltf.scene);
-                  (selection as Three.BoxHelper | null)?.update();
+                  selectionRef.current?.update();
                   render();
                 } catch (error) {
                   if (!disposed && version === rebuildVersion) {
@@ -146,7 +146,7 @@ export function StudioCanvas(props: Props) {
         const gridSize = Math.max(dimensions.width, dimensions.depth) + 0.8;
         const grid = new T.GridHelper(gridSize, Math.round(gridSize * 5), 0x74857c, 0x434a49); grid.position.y = .009; room.add(grid);
         const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) : null;
-        if (selected) { selection = new T.BoxHelper(selected,0x74e5ba); scene.add(selection); }
+        if (selected) { selectionRef.current = new T.BoxHelper(selected,0x74e5ba); scene.add(selectionRef.current); }
         render(); element.setAttribute('data-scene-ready','true');
       }
       const resize = () => { const { width, height } = element.getBoundingClientRect(); if (!width || !height) return; camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width,height); render(); };
@@ -170,7 +170,7 @@ export function StudioCanvas(props: Props) {
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
       resize(); resetCamera(); rebuild();
-      cleanup = () => { rebuildVersion += 1; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selection) { selection.geometry.dispose(); selection.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+      cleanup = () => { rebuildVersion += 1; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
     })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
     return () => { disposed = true; cleanup(); };
   }, []);
