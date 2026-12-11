@@ -1,4 +1,4 @@
-import { createStudioObject, constrainObject, sanitizeStudioParts, type StudioLayout, type StudioObject, type StudioPart, type StudioKind } from './studio-layout';
+import { createStudioObject, constrainObject, sanitizeStudioParts, type StudioLayout, type StudioObject, type StudioPart, type StudioKind, type StudioFloorMaterial } from './studio-layout';
 import type { FurnitureId, RoomEnvironment } from './room-layout';
 import { createStudioWall, resizeStudioPerimeterWalls, studioWallLength, type StudioOpening, type StudioWall, type StudioWallMaterial } from './studio-architecture';
 
@@ -7,7 +7,7 @@ export type StudioCommand =
   | { type: 'patch'; kind: FurnitureId | null; patch: Partial<StudioObject>; relative?: boolean };
 
 export type StudioAction = {
-  operation: 'add' | 'create_custom' | 'update_custom' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment' | 'add_wall' | 'update_wall' | 'delete_wall' | 'add_opening' | 'update_opening' | 'delete_opening' | 'room_dimensions';
+  operation: 'add' | 'create_custom' | 'update_custom' | 'move' | 'rotate' | 'resize' | 'style' | 'delete' | 'duplicate' | 'environment' | 'add_wall' | 'update_wall' | 'delete_wall' | 'add_opening' | 'update_opening' | 'delete_opening' | 'room_dimensions' | 'floor_style';
   objectId?: string;
   kind?: FurnitureId;
   name?: string;
@@ -37,6 +37,8 @@ export type StudioAction = {
   position?: number;
   roomWidth?: number;
   roomDepth?: number;
+  floorMaterial?: StudioFloorMaterial;
+  floorColor?: string;
 };
 
 const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -98,6 +100,21 @@ export function applyStudioAction(
   const cleanWallId = action.objectId;
   const selectedWall = (id?: string) => walls.find(wall => wall.id === id) ?? null;
   const selectedOpening = (id?: string) => openings.find(opening => opening.id === id) ?? null;
+
+  if (action.operation === 'floor_style') {
+    if (action.floorMaterial !== undefined && !['oak', 'tile', 'concrete', 'carpet'].includes(action.floorMaterial)) return null;
+    if (action.floorColor !== undefined && !/^#[0-9a-f]{6}$/i.test(action.floorColor)) return null;
+    if (action.floorMaterial === undefined && action.floorColor === undefined) return null;
+    return {
+      layout: {
+        ...layout,
+        ...(action.floorMaterial ? { floorMaterial: action.floorMaterial } : {}),
+        ...(action.floorColor ? { floorColor: action.floorColor } : {}),
+      },
+      selectedId,
+      message: 'Upravil jsem podlahu místnosti.',
+    };
+  }
 
   if (action.operation === 'room_dimensions') {
     const nextWidth = action.roomWidth ?? roomWidth;
