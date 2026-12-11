@@ -36,8 +36,9 @@ describe('ROOM AI STUDIO architecture model', () => {
     const wall = createRoomPerimeterWalls(6.4, 2.5).find(item => item.id === 'wall-south')!;
     const door = createDefaultRoomOpenings().find(opening => opening.type === 'door')!;
     const sections = getStudioWallSections(wall, [door]);
-    assert.equal(sections.length, 2);
-    assert.ok(sections.every(section => section.bottom === 0 && section.top === wall.height));
+    assert.equal(sections.length, 3);
+    assert.equal(sections.filter(section => section.bottom === 0 && section.top === wall.height).length, 2);
+    assert.ok(sections.some(section => section.bottom > 0 && section.top === wall.height));
   });
 
   test('adds a door to the nearest wall and rejects overlapping openings', () => {
