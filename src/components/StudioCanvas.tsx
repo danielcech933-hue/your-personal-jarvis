@@ -40,6 +40,87 @@ export function StudioCanvas(props: Props) {
       const selectionRef: { current: Three.BoxHelper | null } = { current: null };
       const objects = new Map<string, Three.Object3D>();
       const wallObjects = new Map<string, Three.Object3D>();
+      const wallTextures = new Map<string, Three.Texture>();
+      const createWallTexture = (kind: StudioWall['material']) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const context = canvas.getContext('2d');
+        if (!context) return null;
+        const random = (seed: number) => {
+          let value = seed >>> 0;
+          return () => {
+            value = (value * 1664525 + 1013904223) >>> 0;
+            return value / 4294967296;
+          };
+        };
+        const rand = random(kind.length * 971 + 61);
+        context.fillStyle = '#d5d2cb';
+        context.fillRect(0, 0, 256, 256);
+        if (kind === 'brick') {
+          context.fillStyle = '#eee9df';
+          context.fillRect(0, 0, 256, 256);
+          const brickColors = ['#b5aaa0', '#c4b8aa', '#a99b8f', '#d0c4b6', '#b9afa6'];
+          for (let row = 0; row < 8; row += 1) {
+            const y = row * 32;
+            const offset = row % 2 ? -32 : 0;
+            for (let column = -1; column < 5; column += 1) {
+              const x = column * 64 + offset;
+              context.fillStyle = brickColors[Math.floor(rand() * brickColors.length)]!;
+              context.fillRect(x + 1, y + 1, 62, 30);
+              context.fillStyle = 'rgba(255,255,255,.13)';
+              context.fillRect(x + 2, y + 2, 60, 2);
+            }
+          }
+        } else if (kind === 'wood') {
+          for (let y = 0; y < 256; y += 1) {
+            const shade = Math.round(160 + rand() * 62);
+            context.fillStyle = `rgb(${shade} ${shade - 18} ${shade - 38})`;
+            context.fillRect(0, y, 256, 1);
+          }
+          context.strokeStyle = 'rgba(77,48,25,.22)';
+          for (let line = 0; line < 28; line += 1) {
+            const y = rand() * 256;
+            context.beginPath();
+            context.moveTo(0, y);
+            context.bezierCurveTo(75, y + rand() * 8 - 4, 170, y + rand() * 8 - 4, 256, y + rand() * 6 - 3);
+            context.lineWidth = rand() * 1.8 + .35;
+            context.stroke();
+          }
+        } else if (kind === 'concrete' || kind === 'plaster') {
+          const image = context.createImageData(256, 256);
+          for (let i = 0; i < image.data.length; i += 4) {
+            const n = Math.round(kind === 'concrete' ? 166 + rand() * 54 : 214 + rand() * 30);
+            image.data[i] = n;
+            image.data[i + 1] = n;
+            image.data[i + 2] = n;
+            image.data[i + 3] = 255;
+          }
+          context.putImageData(image, 0, 0);
+          if (kind === 'concrete') {
+            context.strokeStyle = 'rgba(80,80,80,.11)';
+            for (let mark = 0; mark < 40; mark += 1) {
+              const x = rand() * 256;
+              const y = rand() * 256;
+              context.beginPath();
+              context.arc(x, y, rand() * 2.2 + .3, 0, Math.PI * 2);
+              context.stroke();
+            }
+          }
+        }
+        const texture = new T.CanvasTexture(canvas);
+        texture.colorSpace = T.SRGBColorSpace;
+        texture.wrapS = T.RepeatWrapping;
+        texture.wrapT = T.RepeatWrapping;
+        texture.repeat.set(2.2, 1.4);
+        texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        texture.needsUpdate = true;
+        return texture;
+      };
+      for (const kind of ['plaster', 'brick', 'concrete', 'wood'] as const) {
+        const texture = createWallTexture(kind);
+        if (texture) wallTextures.set(kind, texture);
+      }
       const disposeTree = (root: Three.Object3D) => root.traverse(node => { if (node instanceof T.Mesh) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
       const buildWallModel = (wall: StudioWall, openings: typeof latest.current.layout.openings) => {
         const length = studioWallLength(wall);
@@ -47,9 +128,13 @@ export function StudioCanvas(props: Props) {
         group.position.set(wall.start.x, 0, wall.start.z);
         group.rotation.y = -Math.atan2(wall.end.z - wall.start.z, wall.end.x - wall.start.x);
         group.userData['studioWallId'] = wall.id;
-        const roughness = wall.material === 'wood' ? .72 : wall.material === 'brick' ? .94 : wall.material === 'glass' ? .12 : .9;
+        const roughness = wall.material === 'wood' ? .72 : wall.material === 'brick' ? .94 : wall.material === 'glass' ? .12 : wall.material === 'concrete' ? .96 : .88;
+        const surfaceTexture = wallTextures.get(wall.material);
         const wallMaterial = new T.MeshStandardMaterial({
           color: wall.color,
+          map: wall.material === 'glass' ? undefined : surfaceTexture,
+          bumpMap: wall.material === 'glass' ? undefined : surfaceTexture,
+          bumpScale: wall.material === 'brick' ? .025 : wall.material === 'concrete' ? .009 : wall.material === 'wood' ? .006 : .002,
           roughness,
           metalness: wall.material === 'glass' ? .08 : wall.material === 'wood' ? .02 : 0,
           transparent: wall.material === 'glass',
@@ -283,7 +368,7 @@ export function StudioCanvas(props: Props) {
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
       resize(); resetCamera(); rebuild();
-      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; latest.current.exportRenderPackRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; latest.current.exportRenderPackRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } wallTextures.forEach(texture => texture.dispose()); wallTextures.clear(); renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
     })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
     return () => { disposed = true; cleanup(); };
   }, []);
