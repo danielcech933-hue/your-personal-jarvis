@@ -11,9 +11,9 @@ export function buildRoomScene(T: any, layout: RoomLayout, accentColor: number, 
   const outdoor = layout.env === "park" || layout.env === "rooftop";
   const roomWidth = dimensions?.width ?? 6.4;
   const roomDepth = dimensions?.depth ?? 2.5;
-  const floorWidth = outdoor ? 14 : roomWidth + 0.8;
-  const floorDepth = outdoor ? 10 : roomDepth + 0.9;
-  const backWallZ = -roomDepth / 2 - 0.45;
+  const floorWidth = outdoor ? 14 : dimensions ? roomWidth + 0.8 : 7.2;
+  const floorDepth = outdoor ? 10 : dimensions ? roomDepth + 0.9 : 3.4;
+  const backWallZ = dimensions ? -roomDepth / 2 - 0.45 : -1.6;
   const floor = new T.Mesh(new T.PlaneGeometry(floorWidth, floorDepth), std(env.floor, { roughness: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
   const trim = std(accentColor, { emissive: accentColor, emissiveIntensity: 0.35, metalness: 0.4 });
   const glass = std(0x12324d, { emissive: 0x0d3350, emissiveIntensity: 0.55, transparent: true, opacity: 0.8, roughness: 0.18 });
