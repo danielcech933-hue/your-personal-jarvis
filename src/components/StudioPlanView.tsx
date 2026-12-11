@@ -26,10 +26,10 @@ type Props = {
 
 const VIEW_WIDTH = 640;
 const VIEW_HEIGHT = 300;
-const LEFT = 40;
-const TOP = 34;
-const WIDTH = 560;
-const HEIGHT = 218;
+const MARGIN_LEFT = 40;
+const MARGIN_TOP = 34;
+const MAX_WIDTH = 560;
+const MAX_HEIGHT = 218;
 
 export function StudioPlanView({
   layout,
@@ -58,9 +58,13 @@ export function StudioPlanView({
   const maxX = roomWidth / 2;
   const minZ = -roomDepth / 2;
   const maxZ = roomDepth / 2;
+  const metresToPixels = Math.min(MAX_WIDTH / roomWidth, MAX_HEIGHT / roomDepth);
+  const WIDTH = roomWidth * metresToPixels;
+  const HEIGHT = roomDepth * metresToPixels;
+  const LEFT = MARGIN_LEFT + (MAX_WIDTH - WIDTH) / 2;
+  const TOP = MARGIN_TOP + (MAX_HEIGHT - HEIGHT) / 2;
   const patternWidth = WIDTH / Math.max(1, Math.round(roomWidth * 2));
   const patternHeight = HEIGHT / Math.max(1, Math.round(roomDepth * 2));
-  const metresToPixels = (WIDTH / roomWidth + HEIGHT / roomDepth) / 2;
 
   const snapPoint = (point: StudioPoint): StudioPoint => {
     const x = snapToGrid ? Math.round(point.x * 10) / 10 : point.x;
@@ -258,7 +262,7 @@ export function StudioPlanView({
     <svg
       ref={svgRef}
       className="studio-plan-svg"
-      preserveAspectRatio="none"
+      preserveAspectRatio="xMidYMid meet"
       viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
       role="img"
       aria-label="Půdorys místnosti, stěn, dveří, oken a nábytku"
