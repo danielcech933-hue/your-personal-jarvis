@@ -115,12 +115,16 @@ export async function savePrivateStudioProject(
   session: AuthSession,
   project: { projectName: string; scene: unknown },
 ): Promise<void> {
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
   const response = await fetch(
     `${SUPABASE_URL}/rest/v1/room_studio_projects?on_conflict=user_id,client_project_id`,
     {
       method: "POST",
       headers: {
-        ...headers(session.access_token),
+        ...headers(currentSession.access_token),
         Prefer: "resolution=merge-duplicates,return=minimal",
       },
       body: JSON.stringify({
