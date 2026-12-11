@@ -342,6 +342,22 @@ describe('Katalog, import a export návrhu', () => {
     assert.equal(parseStudioLayout({ env: 'apartment', floorColor: 'red', objects: [] }), null);
   });
 
+  test('import odmítne ID kolidující mezi stěnou, otvorem a nábytkem', () => {
+    const object = createCatalogObject(STUDIO_CATALOG[0]!, 0);
+    assert.equal(parseStudioLayout({
+      env: 'apartment',
+      walls: createRoomPerimeterWalls(6.4, 2.5),
+      openings: createDefaultRoomOpenings(),
+      objects: [{ ...object, id: 'wall-north' }],
+    }), null);
+    assert.equal(parseStudioLayout({
+      env: 'apartment',
+      walls: createRoomPerimeterWalls(6.4, 2.5),
+      openings: createDefaultRoomOpenings().map(opening => ({ ...opening, id: 'desk-0' })),
+      objects: [createStudioObject('desk', 0)],
+    }), null);
+  });
+
   test('import odmítne duplicitní ID, překročení limitu a vadnou geometrii', () => {
     const object = createCatalogObject(STUDIO_CATALOG[0]!, 0);
     assert.equal(parseStudioLayout({ env: 'apartment', objects: [object, object] }), null);
