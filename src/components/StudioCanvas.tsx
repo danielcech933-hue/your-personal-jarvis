@@ -116,18 +116,20 @@ export function StudioCanvas(props: Props) {
                   gltf.scene.scale.setScalar(uniformScale);
                   gltf.scene.position.set(-center.x * uniformScale, -bounds.min.y * uniformScale, -center.z * uniformScale);
                   gltf.scene.traverse(node => {
+                    node.userData['studioId'] = object.id;
                     const mesh = node as typeof node & { isMesh?: boolean; castShadow?: boolean; receiveShadow?: boolean; material?: any };
                     if (!mesh.isMesh) return;
                     mesh.castShadow = true;
                     mesh.receiveShadow = true;
                     if (object.color && object.color !== '#ffffff' && mesh.material) {
-                      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-                      mesh.material = materials.map(material => {
+                      const originalWasArray = Array.isArray(mesh.material);
+                      const materials = originalWasArray ? mesh.material : [mesh.material];
+                      const tinted = materials.map((material: any) => {
                         const clone = material.clone();
                         if (clone.color) clone.color.multiply(new T.Color(object.color));
                         return clone;
                       });
-                      if (!Array.isArray(mesh.material)) mesh.material = mesh.material[0];
+                      mesh.material = originalWasArray ? tinted : tinted[0];
                     }
                   });
                   modelGroup.add(gltf.scene);
