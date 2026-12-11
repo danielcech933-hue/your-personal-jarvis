@@ -384,7 +384,11 @@ describe('Katalog, import a export návrhu', () => {
     const layout: StudioLayout = {
       env: 'apartment',
       projectName: '<Můj pokoj>',
-      walls: createRoomPerimeterWalls(6.4, 2.5),
+      roomWidth: 8,
+      roomDepth: 4,
+      floorMaterial: 'tile',
+      floorColor: '#dedbd2',
+      walls: createRoomPerimeterWalls(8, 4),
       openings: createDefaultRoomOpenings(),
       objects: [createCatalogObject(STUDIO_CATALOG[0]!, 0)],
     };
@@ -394,6 +398,13 @@ describe('Katalog, import a export návrhu', () => {
     assert.match(svg, /Půdorys/);
     assert.match(csv, /Název/);
     assert.match(csv, /Postel/);
+    assert.match(svg, /8\.00 m/);
+    assert.match(svg, /4\.00 m/);
+    assert.match(svg, /měřítko zachováno/);
+    assert.match(svg, /Podlaha: tile/);
+    assert.match(csv, /Místnost/);
+    assert.match(csv, /tile/);
+    assert.match(csv, /#dedbd2/);
   });
 });
 
