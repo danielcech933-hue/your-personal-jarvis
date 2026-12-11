@@ -157,7 +157,9 @@ export function addStudioOpeningAtPoint(
   if (nearest.length < width + 0.3) {
     return { opening: null, reason: 'Tato stěna je pro otvor příliš krátká.' };
   }
-  const center = Math.max((width + 0.2) / 2, Math.min(1 - (width + 0.2) / (2 * nearest.length), nearest.position)) * nearest.length;
+  const marginRatio = (width / 2 + 0.1) / nearest.length;
+  const position = Math.max(marginRatio, Math.min(1 - marginRatio, nearest.position));
+  const center = position * nearest.length;
   const overlap = openings.some(opening => {
     if (opening.wallId !== nearest!.wall.id) return false;
     const existingCenter = opening.position * nearest!.length;
@@ -171,7 +173,7 @@ export function addStudioOpeningAtPoint(
     id: 'opening-' + type + '-' + crypto.randomUUID(),
     wallId: nearest.wall.id,
     type,
-    position: center / nearest.length,
+    position,
     width,
     height,
     sillHeight,
