@@ -3,9 +3,14 @@ import { getStudioWallPlanSegments, studioWallLength } from './studio-architectu
 
 const safeText = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char] ?? char);
 export function buildStudioPlanSvg(layout: StudioLayout) {
-  const left = 60, top = 56, width = 1120, height = 438;
+  const canvasLeft = 60, canvasTop = 56, canvasWidth = 1120, canvasHeight = 438;
   const roomWidth = layout.roomWidth ?? 6.4;
   const roomDepth = layout.roomDepth ?? 2.5;
+  const planScale = Math.min(canvasWidth / roomWidth, canvasHeight / roomDepth);
+  const width = roomWidth * planScale;
+  const height = roomDepth * planScale;
+  const left = canvasLeft + (canvasWidth - width) / 2;
+  const top = canvasTop + (canvasHeight - height) / 2;
   const minX = -roomWidth / 2, maxX = roomWidth / 2, minZ = -roomDepth / 2, maxZ = roomDepth / 2;
   const marks = Array.from({ length: 13 }, (_, index) => {
     const x = left + index / 12 * width;
@@ -46,6 +51,16 @@ export function buildStudioPlanSvg(layout: StudioLayout) {
     const markerWidth = Math.max(4, wall.thickness * Math.min(width / roomWidth, height / roomDepth) + 3);
     return `<g><line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#222a2b" stroke-width="${markerWidth + 3}"/><line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" stroke-width="4"/><text x="${(a.x + b.x) / 2}" y="${(a.y + b.y) / 2 - 7}" fill="${color}" font-size="10" text-anchor="middle">${opening.type === 'door' ? 'DVEŘE' : 'OKNO'}</text></g>`;
   }).join('');
+  const dimensionMarks = '<g fill="none" stroke="#91dcb9" stroke-width="1.5">' +
+    '<line x1="' + left + '" y1="' + (top + height + 46) + '" x2="' + (left + width) + '" y2="' + (top + height + 46) + '"/>' +
+    '<path d="M ' + left + ' ' + (top + height + 40) + ' v12 M ' + (left + width) + ' ' + (top + height + 40) + ' v12"/>' +
+    '<line x1="' + (left - 24) + '" y1="' + top + '" x2="' + (left - 24) + '" y2="' + (top + height) + '"/>' +
+    '<path d="M ' + (left - 30) + ' ' + top + ' h12 M ' + (left - 30) + ' ' + (top + height) + ' h12"/>' +
+    '</g><g fill="#91dcb9" font-family="Arial" font-size="13">' +
+    '<text x="' + (left + width / 2) + '" y="' + (top + height + 66) + '" text-anchor="middle">' + roomWidth.toFixed(2) + ' m</text>' +
+    '<text x="' + (left - 38) + '" y="' + (top + height / 2) + '" text-anchor="middle" transform="rotate(-90 ' + (left - 38) + ' ' + (top + height / 2) + ')">' + roomDepth.toFixed(2) + ' m</text>' +
+    '</g><g transform="translate(1210 24)" stroke="#91dcb9" fill="none" stroke-width="1.5">' +
+    '<path d="M 0 17 V 0 M -5 6 L 0 0 L 5 6"/><text x="0" y="29" fill="#91dcb9" font-size="11" stroke="none" text-anchor="middle">N</text></g>';
   const objects = layout.objects.map(object => {
     const bounds = getStudioObjectFootprint(object);
     const x = left + (object.x - minX) / (maxX - minX) * width;
@@ -56,17 +71,18 @@ export function buildStudioPlanSvg(layout: StudioLayout) {
     return `<g transform="translate(${x} ${y}) rotate(${-object.rot * 180 / Math.PI})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="9" fill="${object.color}" fill-opacity=".85" stroke="#fff" stroke-opacity=".75" stroke-width="2"/><text x="0" y="5" font-size="15" font-weight="700" text-anchor="middle" fill="#101819">${safeText(label)}</text></g>`;
   }).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="610" viewBox="0 0 1280 610">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
 <rect width="1280" height="610" fill="#171c20"/><text x="60" y="34" fill="#eaf0ec" font-size="22" font-family="Arial" font-weight="700">${safeText(layout.projectName ?? 'Můj pokoj')} · Půdorys</text>
-<text x="60" y="505" fill="#93a09a" font-size="14" font-family="Arial">Rozměry návrhové plochy: ${roomWidth.toFixed(1)} × ${roomDepth.toFixed(1)} m · Souřadnice v metrech</text>
-<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#222a2b" stroke="#d8e0db" stroke-width="5"/>${marks}${walls}${objects}${openings}
-<text x="${left}" y="518" fill="#93a09a" font-size="12" font-family="Arial">Vygenerováno v ROOM AI STUDIO</text></svg>`;
+<text x="60" y="505" fill="#93a09a" font-size="14" font-family="Arial">Technický půdorys · měřítko zachováno · souřadnice v metrech</text>
+<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#222a2b" stroke="#d8e0db" stroke-width="5"/>${marks}${walls}${objects}${openings}${dimensionMarks}
+<text x="60" y="620" fill="#93a09a" font-size="12" font-family="Arial">Podlaha: ${layout.floorMaterial ?? "oak"} · ROOM AI STUDIO</text></svg>`;
 }
 
 export function buildStudioInventoryCsv(layout: StudioLayout) {
   const quote = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"';
   const rows = [
     ['Kategorie', 'Název', 'Typ', 'X / délka (m)', 'Z (m)', 'Rotace (°)', 'Šířka / tloušťka (m)', 'Výška (m)', 'Hloubka (m)', 'Materiál', 'Barva', 'Počet dílů'],
+    ['Místnost', layout.projectName ?? 'Můj pokoj', `${roomWidth.toFixed(2)} × ${roomDepth.toFixed(2)} m`, '', '', '', '', '', '', layout.floorMaterial ?? 'oak', layout.floorColor ?? '#9b8064', ''],
     ...layout.objects.map(object => [
       'Nábytek',
       object.kind === 'custom' ? object.name ?? 'Vlastní model' : object.kind === 'desk' ? 'Stůl' : object.kind === 'sofa' ? 'Sezení' : object.kind === 'lamp' ? 'Světlo' : 'Dekorace',
