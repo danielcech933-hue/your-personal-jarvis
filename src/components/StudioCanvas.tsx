@@ -6,7 +6,7 @@ import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
 import { loadPrivateStudioAsset, type AuthSession } from '@/lib/supabase-rest';
 
-type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; exportRenderPackRef: React.MutableRefObject<(() => Promise<Uint8Array>) | null>; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
@@ -55,6 +55,23 @@ export function StudioCanvas(props: Props) {
           anchor.remove();
           window.setTimeout(() => URL.revokeObjectURL(url), 1200);
         }, 'image/png');
+      };
+      latest.current.exportRenderPackRef.current = async () => {
+        if (!room) throw new Error('3D scéna ještě není připravená. Počkej, až se místnost zobrazí.');
+        const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+        const exportScene = new T.Scene();
+        const exportedRoom = room.clone(true);
+        const helpers: Three.Object3D[] = [];
+        exportedRoom.traverse(node => {
+          if (node.type === 'GridHelper' || node.type === 'BoxHelper') helpers.push(node);
+        });
+        helpers.forEach(helper => helper.removeFromParent());
+        exportedRoom.updateMatrixWorld(true);
+        exportScene.add(exportedRoom);
+        const exporter = new GLTFExporter();
+        const result = await exporter.parseAsync(exportScene, { binary: true, onlyVisible: true });
+        if (!(result instanceof ArrayBuffer)) throw new Error('Three.js nevrátil platný binární GLB soubor.');
+        return new Uint8Array(result);
       };
       function rebuild() {
         const version = ++rebuildVersion;
@@ -188,7 +205,7 @@ export function StudioCanvas(props: Props) {
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
       resize(); resetCamera(); rebuild();
-      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; latest.current.exportRenderPackRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
     })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
     return () => { disposed = true; cleanup(); };
   }, []);
