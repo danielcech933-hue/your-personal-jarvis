@@ -8,7 +8,7 @@ export function buildRoomScene(T: any, layout: RoomLayout, accentColor: number, 
   const add = (geo: any, mat: any, x: number, y: number, z: number, parent = group) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
 
   // Indoor rooms match the measured 6.4 m × 2.5 m studio work area.
-  const outdoor = layout.env === "park" || layout.env === "rooftop";
+  const outdoor = !options?.studioMode && (layout.env === "park" || layout.env === "rooftop");
   const roomWidth = dimensions?.width ?? 6.4;
   const roomDepth = dimensions?.depth ?? 2.5;
   const floorWidth = outdoor ? 14 : dimensions ? roomWidth + 0.8 : 7.2;
