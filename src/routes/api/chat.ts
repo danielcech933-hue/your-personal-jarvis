@@ -171,6 +171,9 @@ export const Route = createFileRoute("/api/chat")({
         if (!Array.isArray(body.messages)) return new Response("Messages are required", { status: 400 });
         const studioMode = body.mode === "studio";
         const parsedContext = studioMode ? studioContextSchema.safeParse(body.studioContext) : null;
+        if (studioMode && !parsedContext?.success) {
+          return new Response("Neplatná nebo zastaralá scéna ROOM AI STUDIO. Obnov stránku a zkus to znovu.", { status: 400 });
+        }
         const studioContext = parsedContext?.success ? parsedContext.data : null;
         const selectedObject = studioContext?.objects.find(object => object.id === studioContext.selectedId);
         const selectedWall = studioContext?.walls.find(wall => wall.id === studioContext.selectedId);
