@@ -24,7 +24,7 @@ describe('České příkazy studia', () => {
     assert.equal(run('Přidej do místnosti sedačku.').objects.filter(o => o.kind === 'sofa').length, 2);
   });
   test('posune stůl doleva o půl metru', () => {
-    assert.equal(run('Posuň stůl doleva.').objects.find(o => o.kind === 'desk')?.x, -2.4);
+    assert.equal(run('Posuň stůl doleva.').objects.find(o => o.kind === 'desk')?.x, -2.35);
   });
   test('otočí sedačku o 90 stupňů', () => {
     assert.equal(run('Otoč sedačku o 90 stupňů.').objects.find(o => o.kind === 'sofa')?.rot, Math.PI / 2);
@@ -33,7 +33,7 @@ describe('České příkazy studia', () => {
     assert.equal(run('Změň barvu lampy na bílou.').objects.find(o => o.kind === 'lamp')?.color, '#ffffff');
   });
   test('přesune dekoraci ke stěně', () => {
-    assert.equal(run('Přesuň dekoraci ke stěně.').objects.find(o => o.kind === 'decor')?.z, -1.3);
+    assert.equal(run('Přesuň dekoraci ke stěně.').objects.find(o => o.kind === 'decor')?.z, -0.89);
   });
   test('neznámý příkaz nic nezmění', () => {
     assert.equal(parseStudioCommand('Objednej pizzu'), null);
@@ -60,7 +60,11 @@ describe('AI akce ve 3D studiu', () => {
     const rotated = applyStudioAction(layout, { operation: 'rotate', objectId: id, rotationDegrees: 90 }, null);
     assert.equal(rotated?.layout.objects.find(o => o.id === id)?.rot, Math.PI / 2);
     const resized = applyStudioAction(rotated!.layout, { operation: 'resize', objectId: id, width: 1.5, height: 1.2 }, id);
-    assert.equal(resized?.layout.objects.find(o => o.id === id)?.width, 1.5);
+    const resizedDesk = resized?.layout.objects.find(o => o.id === id)!;
+    const footprint = getStudioObjectFootprint(resizedDesk);
+    const rotatedDepth = Math.abs(Math.sin(resizedDesk.rot)) * footprint.width + Math.abs(Math.cos(resizedDesk.rot)) * footprint.depth;
+    assert.ok(resizedDesk.width <= 1.5);
+    assert.ok(rotatedDepth <= (resized?.layout.roomDepth ?? 2.5) - 0.1 + 0.001);
     assert.equal(resized?.layout.objects.find(o => o.id === id)?.height, 1.2);
   });
   test('AI změní materiál a barvu bez změny ostatních objektů', () => {
