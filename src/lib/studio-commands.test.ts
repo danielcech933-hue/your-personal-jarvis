@@ -110,7 +110,7 @@ describe('AI architektonické akce', () => {
     assert.ok(wall);
     assert.equal(wall.material, 'brick');
     assert.equal(wall.height, 2.8);
-    assert.equal(studioWallLengthForTest(wall), 2.6);
+    assert.ok(Math.abs(studioWallLengthForTest(wall) - 2.6) < 1e-9);
   });
 
   test('AI vloží dveře a okno do konkrétní stěny a ověří jejich polohu', () => {
