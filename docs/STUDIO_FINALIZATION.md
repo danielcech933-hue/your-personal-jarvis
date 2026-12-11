@@ -26,6 +26,17 @@ This is the working checklist for the standalone `/studio` interior-design works
 - [x] Add unit tests for catalog generation, project parsing, rejected invalid imports and export output.
 - [x] Keep the existing authenticated AI gateway and leave normal JARVIS chat untouched.
 
+## Implemented product workflow
+
+- [x] Add four starter room templates: living room, bedroom, office and dining room.
+- [x] Add searchable and categorised furniture library (12 procedural 3D models).
+- [x] Add editable floor finishes: oak, tile, concrete and carpet with custom colour.
+- [x] Add procedural wall/floor textures that require no paid texture service.
+- [x] Extend the AI architect with validated structured operations for walls, doors, windows, room dimensions and floor finishes.
+- [x] Add wall endpoint snapping, exact opening position in metres, room dimension labels and north indicator.
+- [x] Enforce globally unique scene element IDs and server-side validation of wall/opening geometry.
+- [x] Document the complete construction and AI workflow.
+
 ## Implemented architecture workflow
 
 - [x] Add an editable four-wall room shell and persistent wall segments.
