@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useChat } from '@ai-sdk/react';
-import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload } from 'lucide-react';
+import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload, FolderPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
 import { constrainObject, createStudioObject, initialStudio, loadStudio, parseStudioLayout, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
-import { ensureSession, loadPrivateStudioProject, savePrivateStudioProject, type AuthSession } from '@/lib/supabase-rest';
+import { deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioProject, savePrivateStudioProject, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
 import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib/studio-catalog';
 import { StudioPlanView } from './StudioPlanView';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
@@ -32,6 +32,9 @@ export function RoomStudio() {
   const [sessionReady, setSessionReady] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<'checking' | 'saving' | 'saved' | 'local' | 'error'>('checking');
+  const [cloudProjects, setCloudProjects] = useState<StudioProjectSummary[]>([]);
+  const [cloudProjectId, setCloudProjectId] = useState('main');
+  const [projectBusy, setProjectBusy] = useState(false);
   const cloudSaveVersionRef = useRef(0);
   const sessionRef = useRef<AuthSession | null>(null);
   const appliedToolsRef = useRef<Set<string>>(new Set());
@@ -48,24 +51,36 @@ export function RoomStudio() {
       let startingLayout = local;
       let startingSelection = local.objects[0]?.id ?? null;
       let nextCloudStatus: typeof cloudStatus = 'local';
+      let startingProjectId = 'main';
+      let startingProjects: StudioProjectSummary[] = [];
       try {
         const session = await ensureSession();
         if (!active) return;
         sessionRef.current = session;
         if (session) {
           try {
-            const remote = await loadPrivateStudioProject(session);
+            startingProjects = await listPrivateStudioProjects(session);
+            if (!active) return;
+            if (startingProjects.length === 0) {
+              await savePrivateStudioProject(session, 'main', {
+                projectName: local.projectName ?? 'Můj pokoj',
+                scene: local,
+              });
+              startingProjects = [{
+                client_project_id: 'main',
+                project_name: local.projectName ?? 'Můj pokoj',
+                updated_at: new Date().toISOString(),
+              }];
+            }
+            const preferred = startingProjects.find(project => project.client_project_id === 'main') ?? startingProjects[0]!;
+            startingProjectId = preferred.client_project_id;
+            const remote = await loadPrivateStudioProject(session, startingProjectId);
             if (!active) return;
             if (remote) {
               const parsed = parseStudioLayout(remote.scene);
               if (!parsed) throw new Error('Cloudový návrh obsahuje neplatná data.');
               startingLayout = { ...parsed, projectName: remote.project_name };
               startingSelection = startingLayout.objects[0]?.id ?? null;
-            } else {
-              await savePrivateStudioProject(session, {
-                projectName: local.projectName ?? 'Můj pokoj',
-                scene: local,
-              });
             }
             nextCloudStatus = 'saved';
           } catch {
@@ -80,6 +95,8 @@ export function RoomStudio() {
       setLayout(startingLayout);
       setProjectName(startingLayout.projectName ?? 'Můj pokoj');
       setSelectedId(startingSelection);
+      setCloudProjectId(startingProjectId);
+      setCloudProjects(startingProjects);
       setSaved(saveStudio(startingLayout));
       setCloudStatus(nextCloudStatus);
       setSessionReady(true);
@@ -93,20 +110,135 @@ export function RoomStudio() {
     if (!cloudReady || !session) return;
     const version = ++cloudSaveVersionRef.current;
     const snapshot = layout;
+    const projectId = cloudProjectId;
     const timeout = window.setTimeout(() => {
       if (version !== cloudSaveVersionRef.current) return;
       setCloudStatus('saving');
-      void savePrivateStudioProject(session, {
+      void savePrivateStudioProject(session, projectId, {
         projectName: snapshot.projectName ?? projectName,
         scene: snapshot,
       }).then(() => {
-        if (version === cloudSaveVersionRef.current) setCloudStatus('saved');
+        if (version === cloudSaveVersionRef.current) {
+          setCloudStatus('saved');
+          setCloudProjects(projects => projects.map(project => project.client_project_id === projectId
+            ? { ...project, project_name: snapshot.projectName ?? projectName, updated_at: new Date().toISOString() }
+            : project));
+        }
       }).catch(() => {
         if (version === cloudSaveVersionRef.current) setCloudStatus('error');
       });
     }, 700);
     return () => window.clearTimeout(timeout);
-  }, [layout, cloudReady]);
+  }, [layout, cloudReady, cloudProjectId]);
+
+  const selectCloudProject = async (projectId: string) => {
+    const session = sessionRef.current;
+    if (!session || projectId === cloudProjectId || projectBusy) return;
+    setProjectBusy(true);
+    setCloudReady(false);
+    ++cloudSaveVersionRef.current;
+    try {
+      const remote = await loadPrivateStudioProject(session, projectId);
+      if (!remote) throw new Error('Projekt v cloudu nebyl nalezen.');
+      const parsed = parseStudioLayout(remote.scene);
+      if (!parsed) throw new Error('Projekt obsahuje neplatná data.');
+      const next = { ...parsed, projectName: remote.project_name };
+      const nextSelected = next.objects[0]?.id ?? null;
+      historyRef.current = [];
+      redoRef.current = [];
+      currentRef.current = { layout: next, selectedId: nextSelected };
+      setLayout(next);
+      setProjectName(next.projectName ?? 'Můj pokoj');
+      setSelectedId(nextSelected);
+      setCloudProjectId(projectId);
+      setSaved(saveStudio(next));
+      setCloudStatus('saved');
+      setCloudReady(true);
+      setNotice('Načetl se vybraný projekt.');
+    } catch (error) {
+      setCloudStatus('error');
+      setCloudReady(true);
+      setNotice(error instanceof Error ? error.message : 'Projekt se nepodařilo načíst.');
+    } finally {
+      setProjectBusy(false);
+    }
+  };
+
+  const createCloudProject = async () => {
+    const session = sessionRef.current;
+    if (!session || projectBusy) return;
+    setProjectBusy(true);
+    setCloudReady(false);
+    ++cloudSaveVersionRef.current;
+    try {
+      const id = 'project-' + crypto.randomUUID();
+      const next: StudioLayout = { ...initialStudio(), projectName: 'Nový projekt' };
+      await savePrivateStudioProject(session, id, { projectName: 'Nový projekt', scene: next });
+      const summary: StudioProjectSummary = {
+        client_project_id: id,
+        project_name: 'Nový projekt',
+        updated_at: new Date().toISOString(),
+      };
+      historyRef.current = [];
+      redoRef.current = [];
+      currentRef.current = { layout: next, selectedId: next.objects[0]?.id ?? null };
+      setLayout(next);
+      setProjectName('Nový projekt');
+      setSelectedId(next.objects[0]?.id ?? null);
+      setCloudProjectId(id);
+      setCloudProjects(projects => [summary, ...projects]);
+      setSaved(saveStudio(next));
+      setCloudStatus('saved');
+      setCloudReady(true);
+      setNotice('Nový cloudový projekt byl vytvořen.');
+    } catch (error) {
+      setCloudStatus('error');
+      setCloudReady(true);
+      setNotice(error instanceof Error ? error.message : 'Nový projekt se nepodařilo vytvořit.');
+    } finally {
+      setProjectBusy(false);
+    }
+  };
+
+  const removeCloudProject = async () => {
+    const session = sessionRef.current;
+    if (!session || projectBusy || cloudProjects.length <= 1) return;
+    const confirmed = window.confirm('Opravdu chceš odstranit tento projekt z cloudu? Tuto akci nelze vrátit.');
+    if (!confirmed) return;
+    const deletingId = cloudProjectId;
+    const remaining = cloudProjects.filter(project => project.client_project_id !== deletingId);
+    setProjectBusy(true);
+    setCloudReady(false);
+    ++cloudSaveVersionRef.current;
+    try {
+      await deletePrivateStudioProject(session, deletingId);
+      setCloudProjects(remaining);
+      const nextProject = remaining[0]!;
+      const remote = await loadPrivateStudioProject(session, nextProject.client_project_id);
+      if (!remote) throw new Error('Další projekt se nepodařilo načíst.');
+      const parsed = parseStudioLayout(remote.scene);
+      if (!parsed) throw new Error('Další projekt obsahuje neplatná data.');
+      const next: StudioLayout = { ...parsed, projectName: remote.project_name };
+      const nextSelected = next.objects[0]?.id ?? null;
+      historyRef.current = [];
+      redoRef.current = [];
+      currentRef.current = { layout: next, selectedId: nextSelected };
+      setLayout(next);
+      setProjectName(next.projectName ?? 'Můj pokoj');
+      setSelectedId(nextSelected);
+      setCloudProjectId(nextProject.client_project_id);
+      setSaved(saveStudio(next));
+      setCloudStatus('saved');
+      setCloudReady(true);
+      setNotice('Projekt byl odstraněn.');
+    } catch (error) {
+      setCloudStatus('error');
+      setCloudReady(true);
+      setNotice(error instanceof Error ? error.message : 'Projekt se nepodařilo odstranit.');
+    } finally {
+      setProjectBusy(false);
+    }
+  };
 
   const pushHistory = (snapshot: StudioLayout) => {
     historyRef.current = [...historyRef.current.slice(-49), snapshot];
@@ -335,11 +467,22 @@ export function RoomStudio() {
   return <main className="room-studio">
     <header className="studio-header">
       <div className="studio-brand"><Cuboid /><div><h1>ROOM AI <span>STUDIO</span></h1><small>AI INTERIOR WORKSPACE</small></div></div>
-      <label className="studio-project-name"><span>NÁZEV PROJEKTU</span><input maxLength={60} value={projectName} onChange={event => {
-        const value = event.target.value;
-        setProjectName(value);
-        commit({ ...currentRef.current.layout, projectName: value });
-      }} aria-label="Název projektu" /></label>
+      <div className="studio-project-controls">
+        <label className="studio-project-name"><span>NÁZEV PROJEKTU</span><input maxLength={60} value={projectName} onChange={event => {
+          const value = event.target.value;
+          setProjectName(value);
+          commit({ ...currentRef.current.layout, projectName: value });
+        }} aria-label="Název projektu" /></label>
+        {sessionRef.current && <div className="studio-project-select">
+          <label><span>CLOUD PROJEKT</span>
+            <select value={cloudProjectId} disabled={projectBusy} onChange={event => void selectCloudProject(event.currentTarget.value)}>
+              {cloudProjects.map(project => <option key={project.client_project_id} value={project.client_project_id}>{project.project_name}</option>)}
+            </select>
+          </label>
+          <Button size="icon" variant="ghost" disabled={projectBusy} onClick={() => void createCloudProject()} title="Vytvořit nový cloudový projekt" aria-label="Nový cloudový projekt"><FolderPlus /></Button>
+          <Button size="icon" variant="ghost" disabled={projectBusy || cloudProjects.length <= 1} onClick={() => void removeCloudProject()} title="Odstranit aktuální cloudový projekt" aria-label="Odstranit cloudový projekt"><Trash2 /></Button>
+        </div>}
+      </div>
       <div className="studio-header-actions">
         <Button size="icon" variant="ghost" disabled={!canUndo} onClick={undo} title="Zpět (Ctrl+Z)" aria-label="Zpět"><Undo2 /></Button>
         <Button size="icon" variant="ghost" disabled={!canRedo} onClick={redo} title="Vpřed (Ctrl+Shift+Z)" aria-label="Vpřed"><Redo2 /></Button>
