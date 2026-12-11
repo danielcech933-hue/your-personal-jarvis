@@ -12,6 +12,7 @@ import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib
 import { StudioPlanView } from './StudioPlanView';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
 import { decodeStudioZip, encodeStudioZip } from '@/lib/studio-archive';
+import { encodeStudioRenderPackZip } from '@/lib/studio-render-pack';
 
 async function validateStudioGlb(buffer: ArrayBuffer) {
   if (buffer.byteLength < 12 || buffer.byteLength > 10 * 1024 * 1024) {
@@ -66,10 +67,12 @@ export function RoomStudio() {
   const redoRef = useRef<StudioLayout[]>([]);
   const importInputRef = useRef<HTMLInputElement>(null);
   const renderCaptureRef = useRef<(() => void) | null>(null);
+  const exportRenderPackRef = useRef<(() => Promise<Uint8Array>) | null>(null);
   const glbInputRef = useRef<HTMLInputElement>(null);
   const archiveInputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
   const [notice, setNotice] = useState('');
+  const [renderExporting, setRenderExporting] = useState(false);
   const [saved, setSaved] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
@@ -443,6 +446,40 @@ export function RoomStudio() {
     }
   };
 
+  const exportBlenderRenderPack = async () => {
+    if (renderExporting) return;
+    const exportScene = exportRenderPackRef.current;
+    if (!exportScene) {
+      setNotice('3D scéna ještě není připravená. Počkej, až se místnost zobrazí.');
+      return;
+    }
+    setRenderExporting(true);
+    try {
+      const glb = await exportScene();
+      const archive = encodeStudioRenderPackZip(glb);
+      const blob = new Blob([archive.slice().buffer as ArrayBuffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const safeName = (projectName || 'room-ai-studio')
+        .normalize('NFD')
+        .replace(/[\\u0300-\\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 40);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = (safeName || 'room-ai-studio') + '-blender-cycles.zip';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+      setNotice('Renderovací balíček pro Blender Cycles je připravený. Obsahuje scénu, skript i návod.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Balíček pro Blender se nepodařilo vytvořit.');
+    } finally {
+      setRenderExporting(false);
+    }
+  };
+
   const importGlbModel = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
@@ -782,7 +819,7 @@ export function RoomStudio() {
 
       <section className="studio-viewport">
         {displayMode === '3d'
-          ? <StudioCanvas layout={layout} session={sessionRef.current} captureRef={renderCaptureRef} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
+          ? <StudioCanvas layout={layout} session={sessionRef.current} captureRef={renderCaptureRef} exportRenderPackRef={exportRenderPackRef} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))}
               snapToGrid={snapToGrid} mode={mode} view={view} />
           : <StudioPlanView layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject} snapToGrid={snapToGrid}
@@ -795,6 +832,7 @@ export function RoomStudio() {
           <Button variant={displayMode === '3d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('3d')}>3D</Button>
           <Button variant={displayMode === '2d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('2d')}>2D</Button>
           {displayMode === '3d' && <Button variant="ghost" size="icon" aria-label="Exportovat 3D pohled do PNG" title="Exportovat 3D pohled do PNG" onClick={() => renderCaptureRef.current?.()}><Download /></Button>}
+          {displayMode === '3d' && <Button variant="ghost" size="sm" disabled={renderExporting} aria-label="Exportovat renderovací balíček pro Blender Cycles" title="Stáhnout bezplatný fotorealistický renderovací balíček pro Blender Cycles" onClick={() => void exportBlenderRenderPack()}><Cuboid size={15} />{renderExporting ? 'Export…' : 'Blender'}</Button>}
           <Button variant="ghost" size="icon" aria-label="Výchozí kamera" title="Výchozí kamera" onClick={() => setView(value => value + 1)} disabled={displayMode !== '3d'}><RotateCcw /></Button>
         </div>
         <div className="studio-view-label"><span /> {displayMode === '3d' ? 'PERSPEKTIVA · 3D' : 'PŮDORYS · 2D'} <small>{String(layout.objects.length).padStart(2, '0')}</small></div>
