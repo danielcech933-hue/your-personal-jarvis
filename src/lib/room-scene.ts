@@ -7,13 +7,14 @@ export function buildRoomScene(T: any, layout: RoomLayout, accentColor: number) 
   const std = (color: number | string, extra: Record<string, unknown> = {}) => new T.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05, ...extra });
   const add = (geo: any, mat: any, x: number, y: number, z: number, parent = group) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
 
-  // Ground
-  const floor = new T.Mesh(new T.PlaneGeometry(14, 10), std(env.floor, { roughness: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
+  // Indoor rooms match the measured 6.4 m × 2.5 m studio work area.
+  const outdoor = layout.env === "park" || layout.env === "rooftop";
+  const floor = new T.Mesh(new T.PlaneGeometry(outdoor ? 14 : 7.2, outdoor ? 10 : 3.4), std(env.floor, { roughness: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
   const trim = std(accentColor, { emissive: accentColor, emissiveIntensity: 0.35, metalness: 0.4 });
   const glass = std(0x12324d, { emissive: 0x0d3350, emissiveIntensity: 0.55, transparent: true, opacity: 0.8, roughness: 0.18 });
 
   if (env.wall !== null) {
-    add(new T.PlaneGeometry(14, 3.4), std(env.wall, { roughness: 0.95 }), 0, 1.7, -1.6);
+    add(new T.PlaneGeometry(7.2, 3.4), std(env.wall, { roughness: 0.95 }), 0, 1.7, -1.6);
     add(new T.PlaneGeometry(2.1, 1.35), layout.env === "apartment" ? std(0x9cc6e8, { emissive: 0x5b87ad, emissiveIntensity: 0.5 }) : glass, 0.7, 1.55, -1.58);
     for (const x of [-0.37, 0.7, 1.77]) add(new T.BoxGeometry(0.04, 1.4, 0.04), layout.env === "apartment" ? std(0xf1e6d2) : trim, x, 1.55, -1.55);
     if (layout.env === "apartment") { const rug = new T.Mesh(new T.CircleGeometry(1.4, 40), std(0x8a5a44, { roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(0.2, 0.005, 0.5); group.add(rug); add(new T.BoxGeometry(1, 1.8, 0.3), std(0x4a3020), -3.2, 0.9, -1.4); }
