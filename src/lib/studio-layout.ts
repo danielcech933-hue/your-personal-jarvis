@@ -31,7 +31,7 @@ export type StudioObject = {
   depth: number;
   material: StudioMaterial;
 };
-export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[] };
+export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[]; projectName?: string };
 const KEY = 'jarvis.room.studio.v1';
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isHexColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
@@ -42,7 +42,7 @@ export function createStudioObject(kind: FurnitureId, index: number): StudioObje
 
 export function initialStudio(): StudioLayout {
   const room = loadRoomLayout();
-  return { env: room.env, objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => ({ ...createStudioObject(kind, i), ...room.items[kind] })) };
+  return { env: room.env, projectName: 'Můj pokoj', objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => ({ ...createStudioObject(kind, i), ...room.items[kind] })) };
 }
 
 function isValidStudioPart(value: unknown): value is StudioPart {
@@ -82,27 +82,52 @@ export function sanitizeStudioParts(parts: unknown): StudioPart[] | null {
   }));
 }
 
+export function parseStudioLayout(value: unknown): StudioLayout | null {
+  if (!isRecord(value) || !['cyber', 'park', 'apartment', 'rooftop'].includes(String(value.env)) || !Array.isArray(value.objects) || value.objects.length > 80) return null;
+  const ids = new Set<string>();
+  const objects: StudioObject[] = [];
+  for (const raw of value.objects) {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80 || ids.has(raw.id)) return null;
+    const kind = raw.kind;
+    if (!['desk', 'sofa', 'decor', 'lamp', 'custom'].includes(String(kind))) return null;
+    const numbers = [raw.x, raw.z, raw.rot, raw.width, raw.height, raw.depth];
+    if (!numbers.every(number => typeof number === 'number' && Number.isFinite(number))) return null;
+    if (!isHexColor(raw.color) || !['standard', 'wood', 'metal', 'glass'].includes(String(raw.material)) || typeof raw.variant !== 'string') return null;
+    if (Number(raw.x) < -3.2 || Number(raw.x) > 3.2 || Number(raw.z) < -1.3 || Number(raw.z) > 1.2) return null;
+    if ([raw.width, raw.height, raw.depth].some(number => Number(number) < .2 || Number(number) > 3)) return null;
+    let parts: StudioPart[] | undefined;
+    let name: string | undefined;
+    if (kind === 'custom') {
+      if (typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 60) return null;
+      const parsedParts = sanitizeStudioParts(raw.parts);
+      if (!parsedParts) return null;
+      parts = parsedParts;
+      name = raw.name.trim();
+    }
+    const object: StudioObject = {
+      id: raw.id,
+      kind: kind as StudioObject['kind'],
+      ...(name ? { name } : {}),
+      ...(parts ? { parts } : {}),
+      x: Number(raw.x), z: Number(raw.z), rot: Number(raw.rot),
+      width: Number(raw.width), height: Number(raw.height), depth: Number(raw.depth),
+      color: raw.color, variant: raw.variant, material: raw.material as StudioObject['material'],
+    };
+    ids.add(raw.id);
+    objects.push(constrainObject(object));
+  }
+  const projectName = typeof value.projectName === 'string' && value.projectName.trim()
+    ? value.projectName.trim().slice(0, 60)
+    : 'Můj pokoj';
+  return { env: value.env as RoomEnvironment, projectName, objects };
+}
+
 export function loadStudio(): StudioLayout {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const data = JSON.parse(raw) as unknown;
-      if (isRecord(data) && ['cyber', 'park', 'apartment', 'rooftop'].includes(String(data.env)) && Array.isArray(data.objects)) {
-        const objects = data.objects.filter(isRecord);
-        const valid = objects.length === data.objects.length && objects.every(object => {
-          const baseValid = typeof object.id === 'string'
-            && ['desk', 'sofa', 'decor', 'lamp', 'custom'].includes(String(object.kind))
-            && isHexColor(object.color)
-            && [object.x, object.z, object.rot, object.width, object.height, object.depth].every(number => typeof number === 'number' && Number.isFinite(number))
-            && Number(object.width) > 0 && Number(object.height) > 0 && Number(object.depth) > 0
-            && ['standard', 'wood', 'metal', 'glass'].includes(String(object.material))
-            && typeof object.variant === 'string';
-          if (!baseValid) return false;
-          if (object.kind === 'custom') return typeof object.name === 'string' && object.name.length > 0 && sanitizeStudioParts(object.parts) !== null;
-          return true;
-        });
-        if (valid) return data as StudioLayout;
-      }
+      const parsed = parseStudioLayout(JSON.parse(raw) as unknown);
+      if (parsed) return parsed;
     }
   } catch { /* fall back to the existing room */ }
   return initialStudio();
