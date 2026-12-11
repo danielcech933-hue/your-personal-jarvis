@@ -428,13 +428,14 @@ export function RoomStudio() {
     const adjustedOpenings = (current.openings ?? []).map(opening => {
       if (opening.wallId !== id) return opening;
       const length = Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z);
-      const width = Math.min(opening.width, length - .2);
-      const sillHeight = opening.type === 'door' ? 0 : Math.min(opening.sillHeight, target.height - .2);
+      const width = opening.width;
+      const sillHeight = opening.type === 'door' ? 0 : Math.min(opening.sillHeight, target.height - .4);
       return {
         ...opening,
         width,
         sillHeight,
-        height: Math.min(opening.height, Math.max(.2, target.height - sillHeight)),
+        height: Math.min(opening.height, Math.max(.4, target.height - sillHeight)),
+        position: Math.max((width / 2 + .1) / length, Math.min(1 - (width / 2 + .1) / length, opening.position)),
       };
     });
     commit({ ...current, walls: updated, openings: adjustedOpenings });
@@ -449,7 +450,7 @@ export function RoomStudio() {
     const type = values.type ?? opening.type;
     const length = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
     const width = Math.max(.4, Math.min(length - .2, values.width ?? opening.width));
-    const sillHeight = type === 'door' ? 0 : Math.max(0, Math.min(wall.height - .2, values.sillHeight ?? opening.sillHeight));
+    const sillHeight = type === 'door' ? 0 : Math.max(0, Math.min(wall.height - .4, values.sillHeight ?? opening.sillHeight));
     const height = Math.max(.4, Math.min(wall.height - sillHeight, values.height ?? opening.height));
     const position = Math.max((width / 2 + .1) / length, Math.min(1 - (width / 2 + .1) / length, values.position ?? opening.position));
     const nextOpening = { ...opening, ...values, type, width, sillHeight, height, position };
