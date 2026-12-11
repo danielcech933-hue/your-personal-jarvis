@@ -367,6 +367,16 @@ export function RoomStudio() {
     const current = currentRef.current.layout;
     const roomWidth = key === 'roomWidth' ? value : current.roomWidth ?? 6.4;
     const roomDepth = key === 'roomDepth' ? value : current.roomDepth ?? 2.5;
+    const outOfBoundsPartition = (current.walls ?? []).find(wall =>
+      !['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(wall.id)
+      && [wall.start, wall.end].some(point =>
+        Math.abs(point.x) > roomWidth / 2 + .001 || Math.abs(point.z) > roomDepth / 2 + .001
+      )
+    );
+    if (outOfBoundsPartition) {
+      setNotice('Místnost nelze zmenšit: nejdřív přesuň nebo uprav příčku „' + outOfBoundsPartition.id + '“, aby zůstala uvnitř nových rozměrů.');
+      return;
+    }
     commit({
       ...current,
       roomWidth,
