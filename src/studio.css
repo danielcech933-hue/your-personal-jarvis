@@ -159,3 +159,17 @@
   .studio-template-panel p { display:none; }
   .studio-template-apply { width:auto; padding-inline:10px; white-space:nowrap; }
 }
+
+.studio-floor-settings { padding:14px 0 16px; border-top:1px solid var(--border); }
+.studio-floor-settings .studio-section-title { margin-bottom:9px; }
+.studio-floor-settings .studio-section-title span { font-size:8px; letter-spacing:.12em; }
+.studio-floor-settings>label { margin-top:10px; }
+.studio-floor-settings select { margin-top:5px; height:34px; padding:6px 8px; }
+.studio-floor-settings .studio-color { margin-top:12px; }
+@media(max-width:700px) {
+  .studio-floor-settings { padding:10px 0; }
+  .studio-floor-settings .studio-section-title { margin-bottom:5px; }
+  .studio-floor-settings>label { margin-top:6px; }
+  .studio-floor-settings select { height:30px; margin-top:4px; }
+  .studio-floor-settings .studio-color { margin-top:8px; }
+}
