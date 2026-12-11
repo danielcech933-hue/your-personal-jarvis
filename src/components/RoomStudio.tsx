@@ -318,9 +318,12 @@ export function RoomStudio() {
     if (!previous) return;
     redoRef.current.push(currentRef.current.layout);
     setHistoryVersion(version => version + 1);
-    const nextSelected = previous.objects.some(object => object.id === currentRef.current.selectedId)
+    const selectedStillExists = previous.objects.some(object => object.id === currentRef.current.selectedId)
+      || (previous.walls ?? []).some(wall => wall.id === currentRef.current.selectedId)
+      || (previous.openings ?? []).some(opening => opening.id === currentRef.current.selectedId);
+    const nextSelected = selectedStillExists
       ? currentRef.current.selectedId
-      : previous.objects[0]?.id ?? null;
+      : previous.objects[0]?.id ?? previous.walls?.[0]?.id ?? null;
     currentRef.current = { layout: previous, selectedId: nextSelected };
     setLayout(previous);
     setProjectName(previous.projectName ?? 'Můj pokoj');
@@ -333,9 +336,12 @@ export function RoomStudio() {
     if (!next) return;
     historyRef.current.push(currentRef.current.layout);
     setHistoryVersion(version => version + 1);
-    const nextSelected = next.objects.some(object => object.id === currentRef.current.selectedId)
+    const selectedStillExists = next.objects.some(object => object.id === currentRef.current.selectedId)
+      || (next.walls ?? []).some(wall => wall.id === currentRef.current.selectedId)
+      || (next.openings ?? []).some(opening => opening.id === currentRef.current.selectedId);
+    const nextSelected = selectedStillExists
       ? currentRef.current.selectedId
-      : next.objects[0]?.id ?? null;
+      : next.objects[0]?.id ?? next.walls?.[0]?.id ?? null;
     currentRef.current = { layout: next, selectedId: nextSelected };
     setLayout(next);
     setProjectName(next.projectName ?? 'Můj pokoj');
@@ -757,7 +763,7 @@ export function RoomStudio() {
       const imported = { ...parsed, projectName: parsed.projectName ?? file.name.replace(/\.json$/i, '').slice(0, 60) };
       commit(imported);
       setProjectName(imported.projectName ?? 'Můj pokoj');
-      const firstSelection = imported.objects[0]?.id ?? imported.walls[0]?.id ?? null;
+      const firstSelection = imported.objects[0]?.id ?? imported.walls[0]?.id ?? imported.openings[0]?.id ?? null;
       currentRef.current = { layout: imported, selectedId: firstSelection };
       setSelectedId(firstSelection);
       setNotice('Návrh byl úspěšně načten.');
