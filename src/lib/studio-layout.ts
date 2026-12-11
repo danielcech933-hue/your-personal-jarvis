@@ -31,7 +31,9 @@ export type StudioObject = {
   depth: number;
   material: StudioMaterial;
 };
-export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[]; projectName?: string };
+export type StudioLayout = { env: RoomEnvironment; objects: StudioObject[]; projectName?: string; roomWidth?: number; roomDepth?: number };
+export const DEFAULT_STUDIO_ROOM_WIDTH = 6.4;
+export const DEFAULT_STUDIO_ROOM_DEPTH = 2.5;
 const KEY = 'jarvis.room.studio.v1';
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isHexColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
@@ -42,7 +44,7 @@ export function createStudioObject(kind: FurnitureId, index: number): StudioObje
 
 export function initialStudio(): StudioLayout {
   const room = loadRoomLayout();
-  return { env: room.env, projectName: 'Můj pokoj', objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => ({ ...createStudioObject(kind, i), ...room.items[kind] })) };
+  return { env: room.env, projectName: 'Můj pokoj', roomWidth: DEFAULT_STUDIO_ROOM_WIDTH, roomDepth: DEFAULT_STUDIO_ROOM_DEPTH, objects: (['desk', 'sofa', 'decor', 'lamp'] as FurnitureId[]).map((kind, i) => constrainObject({ ...createStudioObject(kind, i), ...room.items[kind] }, DEFAULT_STUDIO_ROOM_WIDTH, DEFAULT_STUDIO_ROOM_DEPTH)) };
 }
 
 function isValidStudioPart(value: unknown): value is StudioPart {
@@ -84,6 +86,10 @@ export function sanitizeStudioParts(parts: unknown): StudioPart[] | null {
 
 export function parseStudioLayout(value: unknown): StudioLayout | null {
   if (!isRecord(value) || !['cyber', 'park', 'apartment', 'rooftop'].includes(String(value.env)) || !Array.isArray(value.objects) || value.objects.length > 80) return null;
+  const roomWidth = value.roomWidth === undefined ? DEFAULT_STUDIO_ROOM_WIDTH : value.roomWidth;
+  const roomDepth = value.roomDepth === undefined ? DEFAULT_STUDIO_ROOM_DEPTH : value.roomDepth;
+  if (typeof roomWidth !== 'number' || !Number.isFinite(roomWidth) || roomWidth < 4 || roomWidth > 12) return null;
+  if (typeof roomDepth !== 'number' || !Number.isFinite(roomDepth) || roomDepth < 2.5 || roomDepth > 8) return null;
   const ids = new Set<string>();
   const objects: StudioObject[] = [];
   for (const raw of value.objects) {
@@ -93,7 +99,7 @@ export function parseStudioLayout(value: unknown): StudioLayout | null {
     const numbers = [raw.x, raw.z, raw.rot, raw.width, raw.height, raw.depth];
     if (!numbers.every(number => typeof number === 'number' && Number.isFinite(number))) return null;
     if (!isHexColor(raw.color) || !['standard', 'wood', 'metal', 'glass'].includes(String(raw.material)) || typeof raw.variant !== 'string') return null;
-    if (Number(raw.x) < -3.2 || Number(raw.x) > 3.2 || Number(raw.z) < -1.3 || Number(raw.z) > 1.2) return null;
+    if (Number(raw.x) < -12 || Number(raw.x) > 12 || Number(raw.z) < -8 || Number(raw.z) > 8) return null;
     if ([raw.width, raw.height, raw.depth].some(number => Number(number) < .2 || Number(number) > 3)) return null;
     let parts: StudioPart[] | undefined;
     let name: string | undefined;
@@ -114,12 +120,12 @@ export function parseStudioLayout(value: unknown): StudioLayout | null {
       color: raw.color, variant: raw.variant, material: raw.material as StudioObject['material'],
     };
     ids.add(raw.id);
-    objects.push(constrainObject(object));
+    objects.push(constrainObject(object, roomWidth, roomDepth));
   }
   const projectName = typeof value.projectName === 'string' && value.projectName.trim()
     ? value.projectName.trim().slice(0, 60)
     : 'Můj pokoj';
-  return { env: value.env as RoomEnvironment, projectName, objects };
+  return { env: value.env as RoomEnvironment, projectName, roomWidth, roomDepth, objects };
 }
 
 export function loadStudio(): StudioLayout {
@@ -137,15 +143,44 @@ export function saveStudio(layout: StudioLayout): boolean {
   try { localStorage.setItem(KEY, JSON.stringify(layout)); return true; } catch { return false; }
 }
 
-export function constrainObject(object: StudioObject): StudioObject {
-  const next = {
+export function getStudioObjectFootprint(object: StudioObject) {
+  if (object.kind === 'custom' && object.parts?.length) {
+    const minX = Math.min(...object.parts.map(part => part.x - part.width / 2));
+    const maxX = Math.max(...object.parts.map(part => part.x + part.width / 2));
+    const minZ = Math.min(...object.parts.map(part => part.z - part.depth / 2));
+    const maxZ = Math.max(...object.parts.map(part => part.z + part.depth / 2));
+    return { width: Math.max(.1, maxX - minX) * object.width, depth: Math.max(.1, maxZ - minZ) * object.depth };
+  }
+  const baseWidth = object.kind === 'desk' ? 1.7 : object.kind === 'sofa' ? 1.8 : .85;
+  const baseDepth = object.kind === 'desk' ? .72 : object.kind === 'sofa' ? .9 : .72;
+  return { width: baseWidth * object.width, depth: baseDepth * object.depth };
+}
+
+export function constrainObject(
+  object: StudioObject,
+  roomWidth = DEFAULT_STUDIO_ROOM_WIDTH,
+  roomDepth = DEFAULT_STUDIO_ROOM_DEPTH,
+): StudioObject {
+  let next: StudioObject = {
     ...object,
-    x: clampRoom(object.x, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX),
-    z: clampRoom(object.z, ROOM_BOUNDS.minZ, ROOM_BOUNDS.maxZ),
     width: clampRoom(object.width, .2, 3),
     height: clampRoom(object.height, .2, 3),
     depth: clampRoom(object.depth, .2, 3),
   };
   if (next.kind === 'custom' && next.parts) next.parts = sanitizeStudioParts(next.parts) ?? [];
+
+  let footprint = getStudioObjectFootprint(next);
+  const radians = next.rot;
+  const boundsWidth = Math.abs(Math.cos(radians)) * footprint.width + Math.abs(Math.sin(radians)) * footprint.depth;
+  const boundsDepth = Math.abs(Math.sin(radians)) * footprint.width + Math.abs(Math.cos(radians)) * footprint.depth;
+  const fitScale = Math.min(1, (roomWidth - .1) / Math.max(boundsWidth, .1), (roomDepth - .1) / Math.max(boundsDepth, .1));
+  if (fitScale < 1) {
+    next = { ...next, width: Math.max(.2, next.width * fitScale), depth: Math.max(.2, next.depth * fitScale) };
+    footprint = getStudioObjectFootprint(next);
+  }
+  const rotatedWidth = Math.abs(Math.cos(radians)) * footprint.width + Math.abs(Math.sin(radians)) * footprint.depth;
+  const rotatedDepth = Math.abs(Math.sin(radians)) * footprint.width + Math.abs(Math.cos(radians)) * footprint.depth;
+  next.x = clampRoom(next.x, -roomWidth / 2 + rotatedWidth / 2, roomWidth / 2 - rotatedWidth / 2);
+  next.z = clampRoom(next.z, -roomDepth / 2 + rotatedDepth / 2, roomDepth / 2 - rotatedDepth / 2);
   return next;
 }
