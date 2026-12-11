@@ -4,8 +4,9 @@ import { presetLayout, type FurnitureId } from '@/lib/room-layout';
 import { buildCustomStudioModel } from '@/lib/studio-geometry';
 import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
+import { loadPrivateStudioAsset, type AuthSession } from '@/lib/supabase-rest';
 
-type Props = { layout: StudioLayout; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; session: AuthSession | null; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
@@ -17,7 +18,7 @@ export function StudioCanvas(props: Props) {
   useEffect(() => {
     const candidate = host.current; if (!candidate) return;
     const element: HTMLDivElement = candidate;
-    let disposed = false; let cleanup = () => {};
+    let disposed = false; let rebuildVersion = 0; let cleanup = () => {};
     void (async () => {
       const T = await import('three');
       const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
@@ -40,6 +41,7 @@ export function StudioCanvas(props: Props) {
       const disposeTree = (root: Three.Object3D) => root.traverse(node => { if (node instanceof T.Mesh) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
       function render() { if (!disposed) renderer.render(scene, camera); }
       function rebuild() {
+        const version = ++rebuildVersion;
         if (room) { scene.remove(room); disposeTree(room); }
         if (selection) { scene.remove(selection); selection.geometry.dispose(); selection.material.dispose(); selection = null; }
         objects.clear();
@@ -51,7 +53,13 @@ export function StudioCanvas(props: Props) {
         if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
         for (const object of layout.objects) {
           let model: Three.Object3D | undefined;
-          if (object.kind === 'custom') {
+          if (object.kind === 'custom' && object.assetPath) {
+            model = new T.Group();
+            model.position.set(object.x, 0, object.z);
+            model.rotation.y = object.rot;
+            model.scale.set(object.width, object.height, object.depth);
+            model.userData['studioId'] = object.id;
+          } else if (object.kind === 'custom') {
             model = buildCustomStudioModel(T, object.parts ?? []) as Three.Group;
             model.position.set(object.x, 0, object.z);
             model.rotation.y = object.rot;
@@ -82,6 +90,56 @@ export function StudioCanvas(props: Props) {
             model.traverse(child => { child.userData['studioId'] = object.id; });
             room.add(model);
             objects.set(object.id, model);
+            if (object.assetPath && latest.current.session) {
+              const modelGroup = model;
+              const authSession = latest.current.session;
+              void (async () => {
+                try {
+                  const data = await loadPrivateStudioAsset(authSession, object.assetPath!);
+                  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+                  const gltf = await new GLTFLoader().parseAsync(data, '');
+                  if (disposed || version !== rebuildVersion || room === null) {
+                    gltf.scene.traverse(node => {
+                      const mesh = node as typeof node & { geometry?: { dispose?: () => void }; material?: { dispose?: () => void } | Array<{ dispose?: () => void }> };
+                      mesh.geometry?.dispose?.();
+                      if (Array.isArray(mesh.material)) mesh.material.forEach(material => material.dispose?.());
+                      else mesh.material?.dispose?.();
+                    });
+                    return;
+                  }
+                  const bounds = new T.Box3().setFromObject(gltf.scene);
+                  const size = bounds.getSize(new T.Vector3());
+                  const maxDimension = Math.max(size.x, size.y, size.z);
+                  if (!Number.isFinite(maxDimension) || maxDimension <= 0) throw new Error('Model má neplatné rozměry.');
+                  const uniformScale = 1 / maxDimension;
+                  const center = bounds.getCenter(new T.Vector3());
+                  gltf.scene.scale.setScalar(uniformScale);
+                  gltf.scene.position.set(-center.x * uniformScale, -bounds.min.y * uniformScale, -center.z * uniformScale);
+                  gltf.scene.traverse(node => {
+                    const mesh = node as typeof node & { isMesh?: boolean; castShadow?: boolean; receiveShadow?: boolean; material?: any };
+                    if (!mesh.isMesh) return;
+                    mesh.castShadow = true;
+                    mesh.receiveShadow = true;
+                    if (object.color && object.color !== '#ffffff' && mesh.material) {
+                      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                      mesh.material = materials.map(material => {
+                        const clone = material.clone();
+                        if (clone.color) clone.color.multiply(new T.Color(object.color));
+                        return clone;
+                      });
+                      if (!Array.isArray(mesh.material)) mesh.material = mesh.material[0];
+                    }
+                  });
+                  modelGroup.add(gltf.scene);
+                  selection?.update();
+                  render();
+                } catch (error) {
+                  if (!disposed && version === rebuildVersion) {
+                    setError(error instanceof Error ? 'Model „' + (object.name ?? '3D model') + '“ se nepodařilo načíst: ' + error.message : '3D model se nepodařilo načíst.');
+                  }
+                }
+              })();
+            }
           }
         }
         scene.add(room);
@@ -112,7 +170,7 @@ export function StudioCanvas(props: Props) {
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
       resize(); resetCamera(); rebuild();
-      cleanup = () => { observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selection) { selection.geometry.dispose(); selection.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+      cleanup = () => { rebuildVersion += 1; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selection) { selection.geometry.dispose(); selection.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
     })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
     return () => { disposed = true; cleanup(); };
   }, []);
