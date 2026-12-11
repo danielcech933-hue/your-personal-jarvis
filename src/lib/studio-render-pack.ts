@@ -2,7 +2,7 @@ const encoder = new TextEncoder();
 const MAX_GLB_BYTES = 100 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 120 * 1024 * 1024;
 
-export const BLENDER_CYCLES_RENDER_SCRIPT = String.raw\`"""Render a ROOM AI STUDIO GLB with Blender Cycles.
+export const BLENDER_CYCLES_RENDER_SCRIPT = String.raw`"""Render a ROOM AI STUDIO GLB with Blender Cycles.
 
 Usage:
   blender --background --python render_room_cycles.py -- room.glb [render.png]
@@ -218,9 +218,9 @@ def main():
 
 if __name__ == "__main__":
     main()
-\`;
+`;
 
-const WINDOWS_BATCH = String.raw\`@echo off
+const WINDOWS_BATCH = String.raw`@echo off
 setlocal
 if "%~1"=="" (
   echo Drag room.glb onto this file to render it with Blender Cycles.
@@ -243,9 +243,9 @@ if not defined BLENDER_EXE (
 "%BLENDER_EXE%" --background --python "%~dp0render_room_cycles.py" -- "%~f1" "%~dpn1-render.png"
 if errorlevel 1 echo Rendering failed. See the messages above.
 pause
-\`;
+`;
 
-const README = String.raw\`ROOM AI STUDIO — BEZPLATNÝ FOTOREALISTICKÝ RENDER
+const README = String.raw`ROOM AI STUDIO — BEZPLATNÝ FOTOREALISTICKÝ RENDER
 ====================================================
 
 Obsah balíčku
@@ -303,7 +303,7 @@ Poznámka
 V ROOM AI STUDIO dál pracuješ v rychlém interaktivním 3D editoru.
 Fotorealistický render se počítá samostatně v bezplatném Blenderu na tvém PC.
 Není potřeba placený renderovací server, předplatné ani renderovací kredity.
-\`;
+`;
 
 const crcTable = (() => {
   const table = new Uint32Array(256);
