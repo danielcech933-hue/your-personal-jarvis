@@ -195,8 +195,9 @@ export function applyStudioCommand(
     const id = nextObjectId(layout, command.kind);
     const index = Number(id.split('-').at(-1) ?? 0);
     const object = createStudioObject(command.kind, index);
-    object.x = Math.min(3.2, object.x + layout.objects.filter(o => o.kind === command.kind).length * .35);
-    return { layout: { ...layout, objects: [...layout.objects, object] }, selectedId: object.id, message: 'Objekt přidán.' };
+    object.x = Math.min((layout.roomWidth ?? 6.4) / 2 - .5, object.x + layout.objects.filter(o => o.kind === command.kind).length * .35);
+    const fitted = fitObject(layout, object);
+    return { layout: { ...layout, objects: [...layout.objects, fitted] }, selectedId: fitted.id, message: 'Objekt přidán.' };
   }
   const selected = layout.objects.find(o => o.id === selectedId && (!command.kind || o.kind === command.kind)) ?? (command.kind ? layout.objects.find(o => o.kind === command.kind) : undefined);
   if (!selected) return null;
