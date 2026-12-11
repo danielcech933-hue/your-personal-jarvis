@@ -1,4 +1,4 @@
-import { loadRoomLayout, presetLayout, ROOM_BOUNDS, clampRoom, type FurnitureId, type RoomEnvironment } from './room-layout';
+import { loadRoomLayout, presetLayout, clampRoom, type FurnitureId, type RoomEnvironment } from './room-layout';
 
 export type StudioKind = FurnitureId | 'custom';
 export type StudioMaterial = 'standard' | 'wood' | 'metal' | 'glass';
