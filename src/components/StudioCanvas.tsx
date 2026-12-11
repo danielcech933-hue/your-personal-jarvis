@@ -30,8 +30,8 @@ export function StudioCanvas(props: Props) {
       const scene = new T.Scene(); scene.background = new T.Color(0x20242a);
       const camera = new T.PerspectiveCamera(42, 1, .1, 100);
       const controls = new OrbitControls(camera, renderer.domElement);
-      controls.maxPolarAngle = Math.PI / 2 - .03; controls.minDistance = 3; controls.maxDistance = 22; controls.target.set(0, .65, 0);
-      const resetCamera = () => { camera.position.set(7, 6, 9); controls.target.set(0,.65,0); controls.update(); render(); };
+      controls.maxPolarAngle = Math.PI / 2 - .03; controls.minDistance = 3; controls.maxDistance = 45; controls.target.set(0, .65, 0);
+      const resetCamera = () => { const dimension = Math.max(latest.current.layout.roomWidth ?? 6.4, latest.current.layout.roomDepth ?? 2.5); camera.position.set(dimension * 1.1, Math.max(6, dimension * .85), dimension * 1.45); controls.target.set(0,.65,0); controls.update(); render(); };
       scene.add(new T.HemisphereLight(0xe6efff, 0x77716a, 2.5));
       const light = new T.DirectionalLight(0xffefd8, 3); light.position.set(2,7,4); light.castShadow = true; light.shadow.mapSize.set(1024,1024); light.shadow.camera.left = -8; light.shadow.camera.right = 8; light.shadow.camera.top = 8; light.shadow.camera.bottom = -8; scene.add(light);
       let room: Three.Group | null = null;
@@ -44,7 +44,8 @@ export function StudioCanvas(props: Props) {
         if (selection) { scene.remove(selection); selection.geometry.dispose(); selection.material.dispose(); selection = null; }
         objects.clear();
         const layout = latest.current.layout;
-        const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba);
+        const dimensions = { width: layout.roomWidth ?? 6.4, depth: layout.roomDepth ?? 2.5 };
+        const base = buildRoomScene(T, presetLayout(layout.env), 0xb6c8ba, dimensions);
         room = base.group as Three.Group;
         const oldFurniture = room.children.find(child => child instanceof T.Group);
         if (oldFurniture) { room.remove(oldFurniture); disposeTree(oldFurniture); }
@@ -57,7 +58,7 @@ export function StudioCanvas(props: Props) {
             model.scale.set(object.width, object.height, object.depth);
           } else {
             const temp = presetLayout(layout.env); temp.items[object.kind] = object;
-            const built = buildRoomScene(T, temp, 0xb6c8ba).group as Three.Group;
+            const built = buildRoomScene(T, temp, 0xb6c8ba, dimensions).group as Three.Group;
             const furniture = built.children.find(child => child instanceof T.Group);
             const index = (['desk','sofa','decor','lamp'] as FurnitureId[]).indexOf(object.kind);
             const presetModel = furniture?.children[index];
@@ -84,7 +85,8 @@ export function StudioCanvas(props: Props) {
           }
         }
         scene.add(room);
-        const grid = new T.GridHelper(7.2,36,0x74857c,0x434a49); grid.position.y = .009; room.add(grid);
+        const gridSize = Math.max(dimensions.width, dimensions.depth) + 0.8;
+        const grid = new T.GridHelper(gridSize, Math.round(gridSize * 5), 0x74857c, 0x434a49); grid.position.y = .009; room.add(grid);
         const selected = latest.current.selectedId ? objects.get(latest.current.selectedId) : null;
         if (selected) { selection = new T.BoxHelper(selected,0x74e5ba); scene.add(selection); }
         render(); element.setAttribute('data-scene-ready','true');
