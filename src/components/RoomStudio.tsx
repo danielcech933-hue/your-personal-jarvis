@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useChat } from '@ai-sdk/react';
-import { Armchair, ArrowUpRight, Check, Cuboid, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { Armchair, ArrowUpRight, Check, Copy, Cuboid, Download, FileDown, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
-import { constrainObject, createStudioObject, initialStudio, loadStudio, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
+import { constrainObject, createStudioObject, initialStudio, loadStudio, parseStudioLayout, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
 import { ensureSession, type AuthSession } from '@/lib/supabase-rest';
+import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib/studio-catalog';
+import { StudioPlanView } from './StudioPlanView';
+import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
 
 const icons = { desk: Monitor, sofa: Armchair, decor: Leaf, lamp: Lamp };
 
@@ -16,6 +19,13 @@ export function RoomStudio() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<'orbit' | 'move'>('orbit');
   const [view, setView] = useState(0);
+  const [displayMode, setDisplayMode] = useState<'3d' | '2d'>('3d');
+  const [snapToGrid, setSnapToGrid] = useState(true);
+  const [projectName, setProjectName] = useState('Můj pokoj');
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const historyRef = useRef<StudioLayout[]>([]);
+  const redoRef = useRef<StudioLayout[]>([]);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
   const [notice, setNotice] = useState('');
   const [saved, setSaved] = useState(true);
@@ -31,7 +41,9 @@ export function RoomStudio() {
   useEffect(() => {
     const stored = loadStudio();
     setLayout(stored);
+    setProjectName(stored.projectName ?? 'Můj pokoj');
     setSelectedId(stored.objects[0]?.id ?? null);
+    currentRef.current = { layout: stored, selectedId: stored.objects[0]?.id ?? null };
   }, []);
 
   useEffect(() => {
@@ -46,11 +58,133 @@ export function RoomStudio() {
     return () => { active = false; };
   }, []);
 
-  const commit = (next: StudioLayout) => {
-    currentRef.current = { ...currentRef.current, layout: next };
+  const pushHistory = (snapshot: StudioLayout) => {
+    historyRef.current = [...historyRef.current.slice(-49), snapshot];
+    redoRef.current = [];
+    setHistoryVersion(version => version + 1);
+  };
+
+  const commit = (next: StudioLayout, recordHistory = true) => {
+    const previous = currentRef.current.layout;
+    if (recordHistory && previous !== next) pushHistory(previous);
+    const named = { ...next, projectName };
+    currentRef.current = { ...currentRef.current, layout: named };
+    setLayout(named);
+    setSaved(saveStudio(named));
+  };
+
+  const undo = () => {
+    const previous = historyRef.current.pop();
+    if (!previous) return;
+    redoRef.current.push(currentRef.current.layout);
+    setHistoryVersion(version => version + 1);
+    const nextSelected = previous.objects.some(object => object.id === currentRef.current.selectedId)
+      ? currentRef.current.selectedId
+      : previous.objects[0]?.id ?? null;
+    currentRef.current = { layout: previous, selectedId: nextSelected };
+    setLayout(previous);
+    setProjectName(previous.projectName ?? 'Můj pokoj');
+    setSelectedId(nextSelected);
+    setSaved(saveStudio(previous));
+  };
+
+  const redo = () => {
+    const next = redoRef.current.pop();
+    if (!next) return;
+    historyRef.current.push(currentRef.current.layout);
+    setHistoryVersion(version => version + 1);
+    const nextSelected = next.objects.some(object => object.id === currentRef.current.selectedId)
+      ? currentRef.current.selectedId
+      : next.objects[0]?.id ?? null;
+    currentRef.current = { layout: next, selectedId: nextSelected };
     setLayout(next);
+    setProjectName(next.projectName ?? 'Můj pokoj');
+    setSelectedId(nextSelected);
     setSaved(saveStudio(next));
   };
+
+  const moveObject = (id: string, x: number, z: number) => {
+    const current = currentRef.current.layout;
+    const next = { ...current, objects: current.objects.map(object => object.id === id ? constrainObject({ ...object, x, z }) : object) };
+    commit(next, false);
+  };
+
+  const duplicateSelected = () => {
+    const current = currentRef.current;
+    if (!current.selectedId) return;
+    const result = applyStudioAction(current.layout, { operation: 'duplicate', objectId: current.selectedId }, current.selectedId);
+    if (!result) return;
+    commit(result.layout);
+    currentRef.current = { ...currentRef.current, selectedId: result.selectedId };
+    setSelectedId(result.selectedId);
+  };
+
+  const addCatalog = (catalogId: StudioCatalogId) => {
+    const current = currentRef.current;
+    const entry = STUDIO_CATALOG.find(item => item.id === catalogId);
+    if (!entry) return;
+    let index = 0;
+    while (current.layout.objects.some(object => object.id === 'catalog-' + catalogId + '-' + index)) index += 1;
+    const selectedObject = current.layout.objects.find(object => object.id === current.selectedId);
+    const object = createCatalogObject(
+      entry,
+      index,
+      selectedObject ? Math.max(-2.5, Math.min(2.5, selectedObject.x + .9)) : undefined,
+      selectedObject?.z,
+    );
+    const next = { ...current.layout, objects: [...current.layout.objects, object] };
+    commit(next);
+    currentRef.current = { layout: currentRef.current.layout, selectedId: object.id };
+    setSelectedId(object.id);
+  };
+
+  const exportFile = (name: string, text: string, type: string) => {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportProject = () => exportFile('room-ai-studio-navrh.json', JSON.stringify(layout, null, 2), 'application/json');
+  const exportPlan = () => exportFile('room-ai-studio-pudorys.svg', buildStudioPlanSvg(layout), 'image/svg+xml;charset=utf-8');
+  const exportInventory = () => exportFile('room-ai-studio-nabytek.csv', buildStudioInventoryCsv(layout), 'text/csv;charset=utf-8');
+
+  const importProject = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 2_000_000) throw new Error('Soubor je příliš velký (maximum 2 MB).');
+      const parsed = parseStudioLayout(JSON.parse(await file.text()) as unknown);
+      if (!parsed) throw new Error('Soubor nemá platnou strukturu ROOM AI STUDIO.');
+      const imported = { ...parsed, projectName: parsed.projectName ?? file.name.replace(/\.json$/i, '').slice(0, 60) };
+      commit(imported);
+      setProjectName(imported.projectName ?? 'Můj pokoj');
+      currentRef.current = { layout: imported, selectedId: imported.objects[0]?.id ?? null };
+      setSelectedId(imported.objects[0]?.id ?? null);
+      setNotice('Návrh byl úspěšně načten.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Soubor se nepodařilo načíst.');
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key.toLowerCase() === 'z' && event.shiftKey) { event.preventDefault(); redo(); }
+      else if (event.key.toLowerCase() === 'z') { event.preventDefault(); undo(); }
+      else if (event.key.toLowerCase() === 'y') { event.preventDefault(); redo(); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const patch = (id: string, values: Partial<StudioObject>) => {
     commit({
@@ -90,10 +224,9 @@ export function RoomStudio() {
         setNotice('AI vrátila neúplnou akci nebo objekt nebyl nalezen. Zkus pokyn upřesnit.');
         continue;
       }
-      currentRef.current = { layout: result.layout, selectedId: result.selectedId };
-      setLayout(result.layout);
+      commit(result.layout);
+      currentRef.current = { layout: currentRef.current.layout, selectedId: result.selectedId };
       setSelectedId(result.selectedId);
-      setSaved(saveStudio(result.layout));
       setNotice(result.message);
     }
   }, []);
@@ -116,6 +249,9 @@ export function RoomStudio() {
   });
   const busy = status === 'submitted' || status === 'streaming';
   const selected = layout.objects.find(object => object.id === selectedId);
+  const canUndo = historyRef.current.length > 0;
+  const canRedo = redoRef.current.length > 0;
+  void historyVersion;
 
   function submitMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -132,7 +268,19 @@ export function RoomStudio() {
   return <main className="room-studio">
     <header className="studio-header">
       <div className="studio-brand"><Cuboid /><div><h1>ROOM AI <span>STUDIO</span></h1><small>AI INTERIOR WORKSPACE</small></div></div>
-      <div className="studio-document">Můj pokoj <span> / </span> Návrh 01</div>
+      <label className="studio-project-name"><span>NÁZEV PROJEKTU</span><input maxLength={60} value={projectName} onChange={event => {
+        const value = event.target.value;
+        setProjectName(value);
+        commit({ ...currentRef.current.layout, projectName: value });
+      }} aria-label="Název projektu" /></label>
+      <div className="studio-header-actions">
+        <Button size="icon" variant="ghost" disabled={!canUndo} onClick={undo} title="Zpět (Ctrl+Z)" aria-label="Zpět"><Undo2 /></Button>
+        <Button size="icon" variant="ghost" disabled={!canRedo} onClick={redo} title="Vpřed (Ctrl+Shift+Z)" aria-label="Vpřed"><Redo2 /></Button>
+        <Button size="icon" variant="ghost" disabled={!selected} onClick={duplicateSelected} title="Duplikovat vybraný objekt" aria-label="Duplikovat objekt"><Copy /></Button>
+        <Button size="icon" variant="ghost" onClick={exportProject} title="Exportovat návrh JSON" aria-label="Exportovat JSON"><Download /></Button>
+        <Button size="icon" variant="ghost" onClick={() => importInputRef.current?.click()} title="Importovat návrh JSON" aria-label="Importovat JSON"><Upload /></Button>
+        <input ref={importInputRef} className="studio-hidden-input" type="file" accept=".json,application/json" onChange={event => void importProject(event)} />
+      </div>
       <span className="studio-save"><Check size={14} />{saved ? 'Uloženo v prohlížeči' : 'Uložení se nepodařilo'}</span>
     </header>
 
@@ -146,6 +294,12 @@ export function RoomStudio() {
               <Icon /><span>{FURNITURE_LABELS[kind]}</span><Plus size={14} />
             </Button>;
           })}
+        </div>
+        <div className="studio-section-title">Katalog nábytku <span>{STUDIO_CATALOG.length}</span></div>
+        <div className="studio-catalog-items">
+          {STUDIO_CATALOG.map(entry => <Button key={entry.id} className="studio-catalog-item" variant="ghost" onClick={() => addCatalog(entry.id)}>
+            <Cuboid /><span>{entry.label}</span><Plus size={13} />
+          </Button>)}
         </div>
         <div className="studio-section-title">Objekty <span>{String(layout.objects.length).padStart(2, '0')}</span></div>
         <div className="studio-object-list">
@@ -165,21 +319,30 @@ export function RoomStudio() {
       </aside>
 
       <section className="studio-viewport">
-        <StudioCanvas layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={(id, x, z) => patch(id, { x, z })} mode={mode} view={view} />
+        {displayMode === '3d'
+          ? <StudioCanvas layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
+              onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))}
+              snapToGrid={snapToGrid} mode={mode} view={view} />
+          : <StudioPlanView layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
+              onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))} />}
         <div className="studio-toolbar">
           <Button variant={mode === 'orbit' ? 'secondary' : 'ghost'} size="icon" title="Výběr a kamera" aria-label="Výběr a kamera" onClick={() => setMode('orbit')}><MousePointer2 /></Button>
           <Button variant={mode === 'move' ? 'secondary' : 'ghost'} size="icon" title="Posouvat nábytek" aria-label="Posouvat nábytek" onClick={() => setMode('move')}><Hand /></Button>
           <span />
-          <Button variant="ghost" size="icon" aria-label="Výchozí kamera" title="Výchozí kamera" onClick={() => setView(value => value + 1)}><RotateCcw /></Button>
+          <Button variant="ghost" size="icon" aria-label="Zachytit mřížku 10 cm" title={snapToGrid ? 'Přichytávání k mřížce zapnuto' : 'Přichytávání k mřížce vypnuto'} onClick={() => setSnapToGrid(value => !value)}><Grid3X3 /></Button>
+          <Button variant={displayMode === '3d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('3d')}>3D</Button>
+          <Button variant={displayMode === '2d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('2d')}>2D</Button>
+          <Button variant="ghost" size="icon" aria-label="Výchozí kamera" title="Výchozí kamera" onClick={() => setView(value => value + 1)} disabled={displayMode !== '3d'}><RotateCcw /></Button>
         </div>
-        <div className="studio-view-label"><span /> PERSPEKTIVA <small>01</small></div>
-        <div className="studio-scale">1 m <i /></div>
+        <div className="studio-view-label"><span /> {displayMode === '3d' ? 'PERSPEKTIVA · 3D' : 'PŮDORYS · 2D'} <small>{String(layout.objects.length).padStart(2, '0')}</small></div>
+        {displayMode === '3d' && <div className="studio-scale">1 m <i /></div>}
       </section>
 
       <aside className="studio-properties">
         <div className="studio-section-title">Vlastnosti <Cuboid size={15} /></div>
         {selected ? <>
           <div className="studio-selected-title"><span>{selected.kind === 'custom' ? selected.name || 'Vlastní model' : FURNITURE_LABELS[selected.kind]}</span>
+            <Button variant="ghost" size="icon" aria-label="Duplikovat objekt" title="Duplikovat objekt" onClick={duplicateSelected}><Copy /></Button>
             <Button variant="ghost" size="icon" aria-label="Odstranit objekt" title="Odstranit objekt" onClick={() => {
               const next = { ...layout, objects: layout.objects.filter(object => object.id !== selected.id) };
               commit(next);
@@ -194,7 +357,7 @@ export function RoomStudio() {
                 onChange={event => { const number = event.target.valueAsNumber; if (Number.isFinite(number)) patch(selected.id, { [key]: key === 'rot' ? number * Math.PI / 180 : number }); }} />
             </label>)}
           </div></div>
-          <div className="studio-property-group"><h2>Rozměry · násobek</h2><div className="studio-fields">
+          <div className="studio-property-group"><h2>Měřítko modelu · násobek</h2><div className="studio-fields">
             {(['width', 'height', 'depth'] as const).map((key, index) => <label key={key}>{['Šířka', 'Výška', 'Hloubka'][index]}
               <input type="number" min="0.2" max="3" step="0.1" value={selected[key]} onChange={event => { const number = event.target.valueAsNumber; if (Number.isFinite(number)) patch(selected.id, { [key]: number }); }} />
             </label>)}
@@ -227,7 +390,7 @@ export function RoomStudio() {
         <input value={input} onChange={event => setInput(event.target.value)} placeholder="Například: vytvoř béžovou sedačku a umísti ji proti televizi…" aria-label="Zpráva pro ROOM AI" />
         <Button type="submit" disabled={!input.trim() || busy || !sessionReady || !sessionRef.current} aria-label="Odeslat pokyn"><Send /> Odeslat</Button>
       </form>
-      <div className="studio-chat-status" role="status">{notice || (!sessionReady ? 'Připravuji bezpečné přihlášení…' : sessionRef.current ? 'AI může přímo upravovat objekty ve scéně.' : 'Pro AI chat se přihlas ke svému účtu JARVIS.')}<span>{layout.objects.length} objektů v místnosti</span></div>
+      <div className="studio-chat-status" role="status">{notice || (!sessionReady ? 'Připravuji bezpečné přihlášení…' : sessionRef.current ? 'AI může přímo upravovat objekty ve scéně.' : 'Pro AI chat se přihlas ke svému účtu JARVIS.')}<span>{layout.objects.length} objektů · <button type="button" onClick={exportPlan}>Půdorys SVG</button> · <button type="button" onClick={exportInventory}>Seznam nábytku CSV</button></span></div>
     </footer>
   </main>;
 }
