@@ -183,6 +183,20 @@ describe('AI architektonické akce', () => {
     assert.equal(applyStudioAction(layout, { operation: 'floor_style' }, null), null);
   });
 
+  test('AI odmítne zmenšení místnosti, které by nechalo příčku mimo půdorys', () => {
+    const layout = base();
+    const partition = { ...layout.walls[0]!, id: 'wall-custom-outside', start: { x: 2.5, z: 0 }, end: { x: 3.1, z: 0 } };
+    const withPartition = { ...layout, walls: [...layout.walls, partition] };
+    assert.equal(applyStudioAction(withPartition, {
+      operation: 'room_dimensions', roomWidth: 4, roomDepth: 2.5,
+    }, null), null);
+    const enlarged = applyStudioAction(withPartition, {
+      operation: 'room_dimensions', roomWidth: 8, roomDepth: 3.5,
+    }, null);
+    assert.ok(enlarged);
+    assert.equal(enlarged.layout.walls.some(wall => wall.id === partition.id), true);
+  });
+
   test('AI změní rozměry místnosti bez ztráty příček a omezí nábytek', () => {
     const layout = base();
     const partition = { ...layout.walls[0]!, id: 'wall-custom-0', start: { x: -1, z: 0 }, end: { x: 1, z: 0 } };
