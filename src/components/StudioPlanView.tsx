@@ -8,6 +8,7 @@ type Props = {
   onMove: (id: string, x: number, z: number) => void;
   onMoveStart?: () => void;
   onMoveEnd?: () => void;
+  snapToGrid?: boolean;
 };
 
 const VIEW_WIDTH = 640;
@@ -27,9 +28,11 @@ function footprint(object: StudioObject) {
   return { width: baseWidth * object.width, depth: baseDepth * object.depth };
 }
 
-export function StudioPlanView({ layout, selectedId, onSelect, onMove, onMoveStart, onMoveEnd }: Props) {
+export function StudioPlanView({ layout, selectedId, onSelect, onMove, onMoveStart, onMoveEnd, snapToGrid = true }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragging = useRef<string | null>(null);
+  const dragOffset = useRef({ x: 0, z: 0 });
+  const dragStarted = useRef(false);
   const pointToWorld = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return null;
@@ -47,7 +50,13 @@ export function StudioPlanView({ layout, selectedId, onSelect, onMove, onMoveSta
     const id = dragging.current;
     if (!id) return;
     const point = pointToWorld(event.clientX, event.clientY);
-    if (point) onMove(id, point.x, point.z);
+    if (point) {
+      let x = point.x - dragOffset.current.x;
+      let z = point.z - dragOffset.current.z;
+      if (snapToGrid) { x = Math.round(x * 10) / 10; z = Math.round(z * 10) / 10; }
+      if (!dragStarted.current) { onMoveStart?.(); dragStarted.current = true; }
+      onMove(id, x, z);
+    }
   };
   const start = (event: React.PointerEvent<SVGGElement>, id: string) => {
     event.stopPropagation();
@@ -55,19 +64,20 @@ export function StudioPlanView({ layout, selectedId, onSelect, onMove, onMoveSta
     dragging.current = id;
     svgRef.current?.setPointerCapture(event.pointerId);
     onSelect(id);
-    onMoveStart?.();
     const point = pointToWorld(event.clientX, event.clientY);
-    if (point) onMove(id, point.x, point.z);
+    const object = layout.objects.find(item => item.id === id);
+    if (point && object) dragOffset.current = { x: point.x - object.x, z: point.z - object.z };
   };
   const finish = () => {
-    if (dragging.current) onMoveEnd?.();
+    if (dragStarted.current) onMoveEnd?.();
+    dragStarted.current = false;
     dragging.current = null;
   };
 
   return <div className="studio-plan-wrap">
     <div className="studio-plan-meta"><span>PŮDORYS MÍSTNOSTI</span><strong>6,4 × 2,5 m</strong><span>Uchop a přetáhni objekt pro změnu polohy</span></div>
     <svg ref={svgRef} className="studio-plan-svg" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} role="img" aria-label="Půdorys místnosti s rozmístěným nábytkem"
-      onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onPointerLeave={finish}>
+      onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}>
       <defs>
         <pattern id="studio-plan-grid" width="43.75" height="43.6" patternUnits="userSpaceOnUse"><path d="M 43.75 0 L 0 0 0 43.6" fill="none" stroke="#45514c" strokeWidth="1" opacity=".55"/></pattern>
         <filter id="studio-plan-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000" floodOpacity=".35"/></filter>
