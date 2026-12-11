@@ -1,20 +1,17 @@
-import type { StudioLayout, StudioObject } from './studio-layout';
+import { getStudioObjectFootprint, type StudioLayout } from './studio-layout';
 
 const safeText = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char] ?? char);
-const footprint = (object: StudioObject) => ({
-  width: (object.kind === 'desk' ? 1.7 : object.kind === 'sofa' ? 1.8 : object.kind === 'custom' ? .95 : .85) * object.width,
-  depth: (object.kind === 'sofa' ? .9 : object.kind === 'desk' ? .72 : object.kind === 'custom' ? .78 : .72) * object.depth,
-});
-
 export function buildStudioPlanSvg(layout: StudioLayout) {
   const left = 60, top = 56, width = 1120, height = 438;
-  const minX = -3.2, maxX = 3.2, minZ = -1.3, maxZ = 1.2;
+  const roomWidth = layout.roomWidth ?? 6.4;
+  const roomDepth = layout.roomDepth ?? 2.5;
+  const minX = -roomWidth / 2, maxX = roomWidth / 2, minZ = -roomDepth / 2, maxZ = roomDepth / 2;
   const marks = Array.from({ length: 13 }, (_, index) => {
     const x = left + index / 12 * width;
-    return `<path d="M ${x} ${top}v${height}" stroke="#d8e0db" stroke-opacity=".13"/><text x="${x}" y="${top + height + 24}" fill="#93a09a" text-anchor="middle" font-size="15">${(-3.2 + index * .5333).toFixed(1)}</text>`;
+    return `<path d="M ${x} ${top}v${height}" stroke="#d8e0db" stroke-opacity=".13"/><text x="${x}" y="${top + height + 24}" fill="#93a09a" text-anchor="middle" font-size="15">${(minX + index * roomWidth / 12).toFixed(1)}</text>`;
   }).join('');
   const objects = layout.objects.map(object => {
-    const bounds = footprint(object);
+    const bounds = getStudioObjectFootprint(object);
     const x = left + (object.x - minX) / (maxX - minX) * width;
     const y = top + (object.z - minZ) / (maxZ - minZ) * height;
     const w = bounds.width / (maxX - minX) * width;
@@ -25,7 +22,7 @@ export function buildStudioPlanSvg(layout: StudioLayout) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="610" viewBox="0 0 1280 610">
 <rect width="1280" height="610" fill="#171c20"/><text x="60" y="34" fill="#eaf0ec" font-size="22" font-family="Arial" font-weight="700">${safeText(layout.projectName ?? 'Můj pokoj')} · Půdorys</text>
-<text x="60" y="505" fill="#93a09a" font-size="14" font-family="Arial">Rozměry návrhové plochy: 6,4 × 2,5 m · Souřadnice v metrech</text>
+<text x="60" y="505" fill="#93a09a" font-size="14" font-family="Arial">Rozměry návrhové plochy: ${roomWidth.toFixed(1)} × ${roomDepth.toFixed(1)} m · Souřadnice v metrech</text>
 <rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#222a2b" stroke="#d8e0db" stroke-width="5"/>${marks}${objects}
 <text x="${left}" y="518" fill="#93a09a" font-size="12" font-family="Arial">Vygenerováno v ROOM AI STUDIO</text></svg>`;
 }
