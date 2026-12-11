@@ -425,9 +425,14 @@ export function RoomStudio() {
       setNotice('Stěna musí zůstat dlouhá alespoň 40 cm.');
       return;
     }
+    const targetOpenings = (current.openings ?? []).filter(opening => opening.wallId === id);
+    const length = Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z);
+    if (targetOpenings.some(opening => length < opening.width + .2)) {
+      setNotice('Stěna je příliš krátká pro stávající dveře nebo okna. Nejdřív zmenši nebo odstraň otvory.');
+      return;
+    }
     const adjustedOpenings = (current.openings ?? []).map(opening => {
       if (opening.wallId !== id) return opening;
-      const length = Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z);
       const width = opening.width;
       const sillHeight = opening.type === 'door' ? 0 : Math.min(opening.sillHeight, target.height - .4);
       return {
@@ -438,6 +443,14 @@ export function RoomStudio() {
         position: Math.max((width / 2 + .1) / length, Math.min(1 - (width / 2 + .1) / length, opening.position)),
       };
     });
+    const boundedOpenings = adjustedOpenings.filter(opening => opening.wallId === id);
+    const overlaps = boundedOpenings.some((opening, index) => boundedOpenings.slice(index + 1).some(other =>
+      Math.abs(other.position * length - opening.position * length) < (other.width + opening.width) / 2 + .02
+    ));
+    if (overlaps) {
+      setNotice('Stěnu nelze zkrátit nebo přesunout, protože by se dveře či okna překrývaly.');
+      return;
+    }
     commit({ ...current, walls: updated, openings: adjustedOpenings });
   };
 
