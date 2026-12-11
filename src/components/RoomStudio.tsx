@@ -7,7 +7,7 @@ import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
 import { constrainObject, createStudioObject, initialStudio, loadStudio, parseStudioLayout, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
-import { ensureSession, type AuthSession } from '@/lib/supabase-rest';
+import { ensureSession, loadPrivateStudioProject, savePrivateStudioProject, type AuthSession } from '@/lib/supabase-rest';
 import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib/studio-catalog';
 import { StudioPlanView } from './StudioPlanView';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
@@ -30,6 +30,9 @@ export function RoomStudio() {
   const [notice, setNotice] = useState('');
   const [saved, setSaved] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<'checking' | 'saving' | 'saved' | 'local' | 'error'>('checking');
+  const cloudSaveVersionRef = useRef(0);
   const sessionRef = useRef<AuthSession | null>(null);
   const appliedToolsRef = useRef<Set<string>>(new Set());
   const currentRef = useRef({ layout, selectedId });
@@ -39,24 +42,71 @@ export function RoomStudio() {
   sceneContextRef.current = { env: layout.env, selectedId, objects: layout.objects };
 
   useEffect(() => {
-    const stored = loadStudio();
-    setLayout(stored);
-    setProjectName(stored.projectName ?? 'Můj pokoj');
-    setSelectedId(stored.objects[0]?.id ?? null);
-    currentRef.current = { layout: stored, selectedId: stored.objects[0]?.id ?? null };
+    let active = true;
+    void (async () => {
+      const local = loadStudio();
+      let startingLayout = local;
+      let startingSelection = local.objects[0]?.id ?? null;
+      let nextCloudStatus: typeof cloudStatus = 'local';
+      try {
+        const session = await ensureSession();
+        if (!active) return;
+        sessionRef.current = session;
+        if (session) {
+          try {
+            const remote = await loadPrivateStudioProject(session);
+            if (!active) return;
+            if (remote) {
+              const parsed = parseStudioLayout(remote.scene);
+              if (!parsed) throw new Error('Cloudový návrh obsahuje neplatná data.');
+              startingLayout = { ...parsed, projectName: remote.project_name };
+              startingSelection = startingLayout.objects[0]?.id ?? null;
+            } else {
+              await savePrivateStudioProject(session, {
+                projectName: local.projectName ?? 'Můj pokoj',
+                scene: local,
+              });
+            }
+            nextCloudStatus = 'saved';
+          } catch {
+            nextCloudStatus = 'error';
+          }
+        }
+      } catch {
+        nextCloudStatus = 'local';
+      }
+      if (!active) return;
+      currentRef.current = { layout: startingLayout, selectedId: startingSelection };
+      setLayout(startingLayout);
+      setProjectName(startingLayout.projectName ?? 'Můj pokoj');
+      setSelectedId(startingSelection);
+      setSaved(saveStudio(startingLayout));
+      setCloudStatus(nextCloudStatus);
+      setSessionReady(true);
+      setCloudReady(true);
+    })();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void ensureSession().then(session => {
-      if (!active) return;
-      sessionRef.current = session;
-      setSessionReady(true);
-    }).catch(() => {
-      if (active) setSessionReady(true);
-    });
-    return () => { active = false; };
-  }, []);
+    const session = sessionRef.current;
+    if (!cloudReady || !session) return;
+    const version = ++cloudSaveVersionRef.current;
+    const snapshot = layout;
+    const timeout = window.setTimeout(() => {
+      if (version !== cloudSaveVersionRef.current) return;
+      setCloudStatus('saving');
+      void savePrivateStudioProject(session, {
+        projectName: snapshot.projectName ?? projectName,
+        scene: snapshot,
+      }).then(() => {
+        if (version === cloudSaveVersionRef.current) setCloudStatus('saved');
+      }).catch(() => {
+        if (version === cloudSaveVersionRef.current) setCloudStatus('error');
+      });
+    }, 700);
+    return () => window.clearTimeout(timeout);
+  }, [layout, cloudReady]);
 
   const pushHistory = (snapshot: StudioLayout) => {
     historyRef.current = [...historyRef.current.slice(-49), snapshot];
@@ -281,7 +331,10 @@ export function RoomStudio() {
         <Button size="icon" variant="ghost" onClick={() => importInputRef.current?.click()} title="Importovat návrh JSON" aria-label="Importovat JSON"><Upload /></Button>
         <input ref={importInputRef} className="studio-hidden-input" type="file" accept=".json,application/json" onChange={event => void importProject(event)} />
       </div>
-      <span className="studio-save"><Check size={14} />{saved ? 'Uloženo v prohlížeči' : 'Uložení se nepodařilo'}</span>
+      <span className="studio-save" title={cloudStatus === 'error' ? 'Cloud není dostupný; lokální záloha v tomto prohlížeči je zachována.' : undefined}>
+        <Check size={14} />
+        {cloudStatus === 'checking' ? 'Načítám návrh…' : cloudStatus === 'saving' ? 'Ukládám…' : cloudStatus === 'saved' ? 'Uloženo v cloudu' : cloudStatus === 'error' ? 'Cloud nedostupný' : saved ? 'Uloženo lokálně' : 'Uložení selhalo'}
+      </span>
     </header>
 
     <div className="studio-workspace">
