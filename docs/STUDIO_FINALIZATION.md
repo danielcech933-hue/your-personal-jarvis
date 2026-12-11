@@ -1,0 +1,39 @@
+# ROOM AI STUDIO — finalization checklist
+
+This is the working checklist for the standalone `/studio` interior-design workspace. The original JARVIS room and chat must remain isolated and unchanged.
+
+## Reference products
+
+- Homestyler: primary product benchmark for a browser-first 3D interior workflow, room scenes, furniture assets and visualization.
+- Planner 5D: interaction benchmark for accessible 2D/3D planning, a discoverable catalog and project exports.
+- SketchUp: geometry benchmark for predictable transforms, snapping and object manipulation.
+
+## Implemented in this pass
+
+- [x] Keep the studio as a separate `/studio` route and preserve its own local-storage key.
+- [x] Add an expanded catalog of 12 editable furniture/decor models: bed, wardrobe, chair, dining table, coffee table, bookshelf, TV unit, rug, plant, dresser, nightstand and office chair.
+- [x] Make each catalog model real Three.js geometry composed of safe, editable parts.
+- [x] Add an interactive 2D floor plan with drag-to-place and 10 cm snapping.
+- [x] Keep the 3D viewport with orbit camera, selection and object dragging.
+- [x] Add undo/redo history (up to 50 snapshots) and keyboard shortcuts.
+- [x] Add duplicate and delete controls for selected objects.
+- [x] Add editable project name and browser auto-save.
+- [x] Add JSON project import/export with schema validation, bounds, object-count and geometry limits.
+- [x] Add SVG floor-plan export.
+- [x] Add CSV furniture/inventory export.
+- [x] Fit the indoor 3D floor and back wall to the measured 6.4 m × 2.5 m design area.
+- [x] Extend the AI architect prompt so it understands the larger furniture catalog and scene geometry.
+- [x] Add unit tests for catalog generation, project parsing, rejected invalid imports and export output.
+- [x] Keep the existing authenticated AI gateway and leave normal JARVIS chat untouched.
+
+## Still required before calling the product fully production-finished
+
+- [ ] Add cloud project storage tied to the signed-in user, with migration, ownership/RLS policy, conflict handling and recovery. Current save is local to this browser; JSON export/import is the portable backup.
+- [ ] Add supported GLB/GLTF import with size limits, geometry validation, material cleanup, local persistence and export preservation.
+- [ ] Add a true photo-realistic render pipeline. Three.js viewport shading is not equivalent to an offline/cloud photorealistic renderer.
+- [ ] Run hands-on browser QA in desktop and mobile browsers, including real auth, AI tool execution, reload persistence, import/export and WebGL loss/recovery.
+- [ ] Validate accessibility and keyboard navigation with a screen reader and test performance with a large scene.
+
+## Release gate
+
+Do not describe cloud synchronization, GLB import, photorealistic rendering, or browser-tested production readiness as complete until the corresponding checklist item is implemented and verified. Keep the GitHub Actions checks (unit tests, TypeScript and production build) green for every change.
