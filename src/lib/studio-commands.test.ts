@@ -124,7 +124,7 @@ describe('AI architektonické akce', () => {
     assert.equal(door.layout.openings.at(-1)?.sillHeight, 0);
     const window = applyStudioAction(door.layout, {
       operation: 'add_opening', objectId: wall.id, openingType: 'window',
-      position: .72, openingWidth: 1.2, openingHeight: 1.1, sillHeight: .9,
+      position: .42, openingWidth: 1.2, openingHeight: 1.1, sillHeight: .9,
     }, null);
     assert.ok(window);
     assert.equal(window.layout.openings.length, layout.openings.length + 2);
