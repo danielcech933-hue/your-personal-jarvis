@@ -456,6 +456,35 @@ export function RoomStudio() {
     commit({ ...current, walls: updated, openings: adjustedOpenings });
   };
 
+  const moveWallPoint = (id: string, endpoint: 'start' | 'end', point: StudioPoint) => {
+    const current = currentRef.current.layout;
+    const roomWidth = current.roomWidth ?? 6.4;
+    const roomDepth = current.roomDepth ?? 2.5;
+    const bounded = {
+      x: Math.max(-roomWidth / 2, Math.min(roomWidth / 2, point.x)),
+      z: Math.max(-roomDepth / 2, Math.min(roomDepth / 2, point.z)),
+    };
+    const walls = (current.walls ?? []).map(wall => wall.id === id
+      ? { ...wall, [endpoint]: bounded }
+      : wall);
+    const target = walls.find(wall => wall.id === id);
+    if (!target) return;
+    const length = Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z);
+    if (length < .4) return;
+    const wallOpenings = (current.openings ?? []).filter(opening => opening.wallId === id);
+    if (wallOpenings.some(opening => length < opening.width + .2)) return;
+    const openings = (current.openings ?? []).map(opening => {
+      if (opening.wallId !== id) return opening;
+      const margin = (opening.width / 2 + .1) / length;
+      return { ...opening, position: Math.max(margin, Math.min(1 - margin, opening.position)) };
+    });
+    const boundedOpenings = openings.filter(opening => opening.wallId === id);
+    if (boundedOpenings.some((opening, index) => boundedOpenings.slice(index + 1).some(other =>
+      Math.abs(other.position * length - opening.position * length) < (other.width + opening.width) / 2 + .02
+    ))) return;
+    commit({ ...current, walls, openings }, false);
+  };
+
   const patchOpening = (id: string, values: Partial<StudioOpening>) => {
     const current = currentRef.current.layout;
     const opening = (current.openings ?? []).find(item => item.id === id);
@@ -1006,7 +1035,7 @@ export function RoomStudio() {
           ? <StudioCanvas layout={layout} session={sessionRef.current} captureRef={renderCaptureRef} exportRenderPackRef={exportRenderPackRef} showAllWalls={showAllWalls} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))}
               snapToGrid={snapToGrid} mode={mode} view={view} />
-          : <StudioPlanView layout={layout} selectedId={selectedId} tool={planTool} onSelect={setSelectedId} onMove={moveObject} onAddWall={addWall} onAddOpening={addOpening} snapToGrid={snapToGrid}
+          : <StudioPlanView layout={layout} selectedId={selectedId} tool={planTool} onSelect={setSelectedId} onMove={moveObject} onMoveWallPoint={moveWallPoint} onAddWall={addWall} onAddOpening={addOpening} snapToGrid={snapToGrid}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))} />}
         <div className="studio-toolbar">
           {displayMode === '3d' && <>
