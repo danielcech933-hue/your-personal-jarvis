@@ -131,7 +131,7 @@ export function StudioCanvas(props: Props) {
                     }
                   });
                   modelGroup.add(gltf.scene);
-                  selection?.update();
+                  (selection as Three.BoxHelper | null)?.update();
                   render();
                 } catch (error) {
                   if (!disposed && version === rebuildVersion) {
