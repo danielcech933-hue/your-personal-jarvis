@@ -108,8 +108,14 @@ const studioContextSchema = z.object({
     }
   })).max(80),
 }).superRefine((context, ctx) => {
-  const wallIds = new Set(context.walls.map(wall => wall.id));
+  const elementIds = new Set<string>();
+  const wallIds = new Set<string>();
   context.walls.forEach((wall, index) => {
+    if (wallIds.has(wall.id) || elementIds.has(wall.id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["walls", index, "id"], message: "Duplicate scene element ID." });
+    }
+    wallIds.add(wall.id);
+    elementIds.add(wall.id);
     const length = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
     const inside = (point: { x: number; z: number }) =>
       point.x >= -context.roomWidth / 2 - .01 && point.x <= context.roomWidth / 2 + .01
@@ -119,6 +125,10 @@ const studioContextSchema = z.object({
     }
   });
   context.openings.forEach((opening, index) => {
+    if (elementIds.has(opening.id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["openings", index, "id"], message: "Duplicate scene element ID." });
+    }
+    elementIds.add(opening.id);
     const wall = context.walls.find(item => item.id === opening.wallId);
     if (!wall || !wallIds.has(opening.wallId)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["openings", index, "wallId"], message: "Opening refers to an unknown wall." });
@@ -131,8 +141,18 @@ const studioContextSchema = z.object({
       || (opening.type === "door" && opening.sillHeight !== 0)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["openings", index], message: "Opening does not fit its wall." });
     }
+    for (const other of context.openings.slice(index + 1)) {
+      if (other.wallId !== opening.wallId) continue;
+      if (Math.abs(other.position * length - center) < (other.width + opening.width) / 2 + .02) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["openings", index], message: "Openings cannot overlap on the same wall." });
+      }
+    }
   });
   context.objects.forEach((object, index) => {
+    if (elementIds.has(object.id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["objects", index, "id"], message: "Duplicate scene element ID." });
+    }
+    elementIds.add(object.id);
     if (Math.abs(object.x) > context.roomWidth / 2 || Math.abs(object.z) > context.roomDepth / 2) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
