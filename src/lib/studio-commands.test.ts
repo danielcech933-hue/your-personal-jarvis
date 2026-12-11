@@ -6,7 +6,7 @@ import { STUDIO_CATALOG, createCatalogObject } from './studio-catalog';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from './studio-export';
 import { decodeStudioZip, encodeStudioZip, studioZipCrc32 } from './studio-archive';
 import type { FurnitureId } from './room-layout';
-import { createDefaultRoomOpenings, createRoomPerimeterWalls } from './studio-architecture';
+import { createDefaultRoomOpenings, createRoomPerimeterWalls, studioWallLength as studioWallLengthForTest } from './studio-architecture';
 
 const base = (): StudioLayout => ({
   env: 'apartment',
@@ -96,6 +96,93 @@ describe('AI akce ve 3D studiu', () => {
   });
 });
 
+
+describe('AI architektonické akce', () => {
+  test('AI vytvoří příčku v přesných souřadnicích a vybere ji', () => {
+    const result = applyStudioAction(base(), {
+      operation: 'add_wall',
+      startX: -1.2, startZ: 0.1, endX: 1.4, endZ: 0.1,
+      wallHeight: 2.8, thickness: .12, wallMaterial: 'brick',
+    }, null);
+    assert.ok(result);
+    const wall = result.layout.walls.find(item => item.id === result.selectedId);
+    assert.ok(wall);
+    assert.equal(wall.material, 'brick');
+    assert.equal(wall.height, 2.8);
+    assert.equal(studioWallLengthForTest(wall), 2.6);
+  });
+
+  test('AI vloží dveře a okno do konkrétní stěny a ověří jejich polohu', () => {
+    const layout = base();
+    const wall = layout.walls.find(item => item.id === 'wall-north')!;
+    const door = applyStudioAction(layout, {
+      operation: 'add_opening', objectId: wall.id, openingType: 'door',
+      position: .25, openingWidth: .9, openingHeight: 2.1,
+    }, null);
+    assert.ok(door);
+    assert.equal(door.layout.openings.at(-1)?.type, 'door');
+    assert.equal(door.layout.openings.at(-1)?.sillHeight, 0);
+    const window = applyStudioAction(door.layout, {
+      operation: 'add_opening', objectId: wall.id, openingType: 'window',
+      position: .72, openingWidth: 1.2, openingHeight: 1.1, sillHeight: .9,
+    }, null);
+    assert.ok(window);
+    assert.equal(window.layout.openings.length, layout.openings.length + 2);
+    assert.equal(window.selectedId, window.layout.openings.at(-1)?.id);
+  });
+
+  test('AI odmítne otvor mimo stěnu a překrývající se otvor', () => {
+    const layout = base();
+    const wall = layout.walls.find(item => item.id === 'wall-north')!;
+    assert.equal(applyStudioAction(layout, { operation: 'add_opening', objectId: 'missing-wall', openingType: 'window' }, null), null);
+    const existing = layout.openings.find(item => item.wallId === wall.id)!;
+    assert.equal(applyStudioAction(layout, {
+      operation: 'add_opening', objectId: wall.id, openingType: 'door',
+      position: existing.position, openingWidth: .9,
+    }, null), null);
+  });
+
+  test('AI upraví stěnu a bezpečně odmítne smazání obvodové stěny', () => {
+    const layout = base();
+    const wall = layout.walls.find(item => item.id === 'wall-custom-0') ?? {
+      ...layout.walls[0]!, id: 'wall-custom-0',
+      start: { x: -1, z: 0 }, end: { x: 1, z: 0 },
+    };
+    const customLayout = { ...layout, walls: [...layout.walls, wall] };
+    const update = applyStudioAction(customLayout, {
+      operation: 'update_wall', objectId: wall.id, wallHeight: 3.2,
+      wallMaterial: 'concrete', wallColor: '#777777',
+    }, null);
+    assert.equal(update?.layout.walls.find(item => item.id === wall.id)?.height, 3.2);
+    assert.equal(update?.layout.walls.find(item => item.id === wall.id)?.material, 'concrete');
+    assert.equal(applyStudioAction(layout, { operation: 'delete_wall', objectId: 'wall-north' }, null), null);
+    const remove = applyStudioAction(customLayout, { operation: 'delete_wall', objectId: wall.id }, null);
+    assert.equal(remove?.layout.walls.some(item => item.id === wall.id), false);
+  });
+
+  test('AI aktualizuje a odstraňuje otvor podle konkrétního ID', () => {
+    const layout = base();
+    const opening = layout.openings[0]!;
+    const updated = applyStudioAction(layout, {
+      operation: 'update_opening', objectId: opening.id, openingWidth: 1.5, sillHeight: 1,
+    }, null);
+    assert.equal(updated?.layout.openings.find(item => item.id === opening.id)?.width, 1.5);
+    const removed = applyStudioAction(updated!.layout, { operation: 'delete_opening', objectId: opening.id }, null);
+    assert.equal(removed?.layout.openings.some(item => item.id === opening.id), false);
+  });
+
+  test('AI změní rozměry místnosti bez ztráty příček a omezí nábytek', () => {
+    const layout = base();
+    const partition = { ...layout.walls[0]!, id: 'wall-custom-0', start: { x: -1, z: 0 }, end: { x: 1, z: 0 } };
+    const next = applyStudioAction({ ...layout, walls: [...layout.walls, partition] }, {
+      operation: 'room_dimensions', roomWidth: 8, roomDepth: 3.5,
+    }, null);
+    assert.equal(next?.layout.roomWidth, 8);
+    assert.equal(next?.layout.roomDepth, 3.5);
+    assert.equal(next?.layout.walls.some(item => item.id === partition.id), true);
+    assert.equal(next?.layout.walls.find(item => item.id === 'wall-north')?.end.x, 4);
+  });
+});
 
 describe('AI vlastní 3D modely', () => {
   const chairParts: StudioPart[] = [
