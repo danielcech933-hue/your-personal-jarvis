@@ -36,10 +36,10 @@ export function RoomStudio() {
   const sessionRef = useRef<AuthSession | null>(null);
   const appliedToolsRef = useRef<Set<string>>(new Set());
   const currentRef = useRef({ layout, selectedId });
-  const sceneContextRef = useRef({ env: layout.env, selectedId, objects: layout.objects });
+  const sceneContextRef = useRef({ env: layout.env, roomWidth: layout.roomWidth ?? 6.4, roomDepth: layout.roomDepth ?? 2.5, selectedId, objects: layout.objects });
 
   currentRef.current = { layout, selectedId };
-  sceneContextRef.current = { env: layout.env, selectedId, objects: layout.objects };
+  sceneContextRef.current = { env: layout.env, roomWidth: layout.roomWidth ?? 6.4, roomDepth: layout.roomDepth ?? 2.5, selectedId, objects: layout.objects };
 
   useEffect(() => {
     let active = true;
@@ -155,8 +155,24 @@ export function RoomStudio() {
 
   const moveObject = (id: string, x: number, z: number) => {
     const current = currentRef.current.layout;
-    const next = { ...current, objects: current.objects.map(object => object.id === id ? constrainObject({ ...object, x, z }) : object) };
+    const next = { ...current, objects: current.objects.map(object => object.id === id ? constrainObject({ ...object, x, z }, current.roomWidth, current.roomDepth) : object) };
     commit(next, false);
+  };
+
+  const updateRoomDimension = (key: 'roomWidth' | 'roomDepth', rawValue: number) => {
+    if (!Number.isFinite(rawValue)) return;
+    const value = key === 'roomWidth'
+      ? Math.max(4, Math.min(12, Math.round(rawValue * 10) / 10))
+      : Math.max(2.5, Math.min(8, Math.round(rawValue * 10) / 10));
+    const current = currentRef.current.layout;
+    const roomWidth = key === 'roomWidth' ? value : current.roomWidth ?? 6.4;
+    const roomDepth = key === 'roomDepth' ? value : current.roomDepth ?? 2.5;
+    commit({
+      ...current,
+      roomWidth,
+      roomDepth,
+      objects: current.objects.map(object => constrainObject(object, roomWidth, roomDepth)),
+    });
   };
 
   const duplicateSelected = () => {
@@ -176,12 +192,12 @@ export function RoomStudio() {
     let index = 0;
     while (current.layout.objects.some(object => object.id === 'catalog-' + catalogId + '-' + index)) index += 1;
     const selectedObject = current.layout.objects.find(object => object.id === current.selectedId);
-    const object = createCatalogObject(
+    const object = constrainObject(createCatalogObject(
       entry,
       index,
-      selectedObject ? Math.max(-2.5, Math.min(2.5, selectedObject.x + .9)) : undefined,
+      selectedObject ? Math.min((current.layout.roomWidth ?? 6.4) / 2 - .5, selectedObject.x + .9) : undefined,
       selectedObject?.z,
-    );
+    ), current.layout.roomWidth, current.layout.roomDepth);
     const next = { ...current.layout, objects: [...current.layout.objects, object] };
     commit(next);
     currentRef.current = { layout: currentRef.current.layout, selectedId: object.id };
@@ -246,7 +262,7 @@ export function RoomStudio() {
           if (values.color) next.parts = (next.parts ?? []).map(part => ({ ...part, color: values.color! }));
           if (values.material) next.parts = (next.parts ?? []).map(part => ({ ...part, material: values.material! }));
         }
-        return constrainObject(next);
+        return constrainObject(next, currentRef.current.layout.roomWidth, currentRef.current.layout.roomDepth);
       }),
     });
   };
@@ -257,6 +273,7 @@ export function RoomStudio() {
     while (current.objects.some(object => object.id === kind + '-' + index)) index += 1;
     const object = createStudioObject(kind, index);
     object.x = Math.min(3.2, object.x + current.objects.filter(item => item.kind === kind).length * .35);
+    const object = constrainObject(object, current.roomWidth, current.roomDepth);
     const next = { ...current, objects: [...current.objects, object] };
     commit(next);
     currentRef.current = { layout: next, selectedId: object.id };
@@ -363,6 +380,15 @@ export function RoomStudio() {
               <Icon /><span>{label} {index + 1}</span>
             </Button>;
           })}
+        </div>
+        <div className="studio-room-settings">
+          <div className="studio-section-title">Rozměry místnosti <span>m</span></div>
+          <div className="studio-room-dimensions">
+            <label>Šířka<input type="number" min="4" max="12" step="0.1" value={(layout.roomWidth ?? 6.4).toFixed(1)}
+              onChange={event => updateRoomDimension('roomWidth', event.currentTarget.valueAsNumber)} /></label>
+            <label>Hloubka<input type="number" min="2.5" max="8" step="0.1" value={(layout.roomDepth ?? 2.5).toFixed(1)}
+              onChange={event => updateRoomDimension('roomDepth', event.currentTarget.valueAsNumber)} /></label>
+          </div>
         </div>
         <label className="studio-environment">Prostředí
           <select value={layout.env} onChange={event => commit({ ...layout, env: event.target.value as RoomEnvironment })}>
