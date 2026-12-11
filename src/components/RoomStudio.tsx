@@ -1023,6 +1023,13 @@ export function RoomStudio() {
               onChange={event => updateRoomDimension('roomDepth', event.currentTarget.valueAsNumber)} /></label>
           </div>
         </div>
+        <div className="studio-floor-settings">
+          <div className="studio-section-title">Podlahová krytina <span>MATERIÁL</span></div>
+          <label>Typ povrchu<select value={layout.floorMaterial ?? 'oak'} onChange={event => commit({ ...currentRef.current.layout, floorMaterial: event.currentTarget.value as NonNullable<StudioLayout['floorMaterial']> })}>
+            <option value="oak">Dubové parkety</option><option value="tile">Keramická dlažba</option><option value="concrete">Beton</option><option value="carpet">Koberec</option>
+          </select></label>
+          <label className="studio-color">Odstín<input type="color" value={layout.floorColor ?? '#9b8064'} onChange={event => commit({ ...currentRef.current.layout, floorColor: event.currentTarget.value })} /><span>{(layout.floorColor ?? '#9b8064').toUpperCase()}</span></label>
+        </div>
         <label className="studio-environment">Prostředí
           <select value={layout.env} onChange={event => commit({ ...layout, env: event.target.value as RoomEnvironment })}>
             {Object.entries(ENVIRONMENTS).map(([id, environment]) => <option key={id} value={id}>{environment.label}</option>)}
