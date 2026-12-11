@@ -66,6 +66,32 @@ export function StudioPlanView({
     ? { x: Math.round(point.x * 10) / 10, z: Math.round(point.z * 10) / 10 }
     : point;
 
+  const snapWallEndpoint = (point: StudioPoint, threshold = 0.16): StudioPoint => {
+    const endpoints = (layout.walls ?? []).flatMap(wall => [wall.start, wall.end]);
+    const nearest = endpoints
+      .map(endpoint => ({ endpoint, distance: Math.hypot(point.x - endpoint.x, point.z - endpoint.z) }))
+      .filter(candidate => candidate.distance <= threshold)
+      .sort((a, b) => a.distance - b.distance)[0];
+    return nearest?.endpoint ?? point;
+  };
+
+  const constrainWallEnd = (start: StudioPoint, rawEnd: StudioPoint): StudioPoint => {
+    let end = snapWallEndpoint(rawEnd);
+    let dx = end.x - start.x;
+    let dz = end.z - start.z;
+    // Keep walls orthogonal when the cursor is close to horizontal or vertical.
+    if (Math.abs(dx) < .12) end = { ...end, x: start.x };
+    else if (Math.abs(dz) < .12) end = { ...end, z: start.z };
+    dx = end.x - start.x;
+    dz = end.z - start.z;
+    // Snap near 45-degree diagonals to a clean drafting angle.
+    if (Math.abs(Math.abs(dx) - Math.abs(dz)) < .08) {
+      const size = Math.max(Math.abs(dx), Math.abs(dz));
+      end = { x: start.x + Math.sign(dx) * size, z: start.z + Math.sign(dz) * size };
+    }
+    return snapToGrid ? snapPoint(end) : end;
+  };
+
   const pointToWorld = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return null;
@@ -104,8 +130,9 @@ export function StudioPlanView({
     if (!point) return;
     if (tool === 'wall') {
       event.preventDefault();
-      drawingStart.current = point;
-      setWallPreview({ start: point, end: point });
+      const start = snapWallEndpoint(point);
+      drawingStart.current = start;
+      setWallPreview({ start, end: start });
       svgRef.current?.setPointerCapture(event.pointerId);
       return;
     }
@@ -121,7 +148,7 @@ export function StudioPlanView({
     const point = pointToWorld(event.clientX, event.clientY);
     if (!point) return;
     if (drawingStart.current) {
-      setWallPreview({ start: drawingStart.current, end: point });
+      setWallPreview({ start: drawingStart.current, end: constrainWallEnd(drawingStart.current, point) });
       return;
     }
     const wallHandle = wallPointDragging.current;
