@@ -89,10 +89,10 @@ export function RoomStudio() {
   const sessionRef = useRef<AuthSession | null>(null);
   const appliedToolsRef = useRef<Set<string>>(new Set());
   const currentRef = useRef({ layout, selectedId });
-  const sceneContextRef = useRef({ env: layout.env, roomWidth: layout.roomWidth ?? 6.4, roomDepth: layout.roomDepth ?? 2.5, selectedId, objects: layout.objects, walls: layout.walls, openings: layout.openings });
+  const sceneContextRef = useRef({ env: layout.env, roomWidth: layout.roomWidth ?? 6.4, roomDepth: layout.roomDepth ?? 2.5, floorMaterial: layout.floorMaterial ?? 'oak', floorColor: layout.floorColor ?? '#9b8064', selectedId, objects: layout.objects, walls: layout.walls, openings: layout.openings });
 
   currentRef.current = { layout, selectedId };
-  sceneContextRef.current = { env: layout.env, roomWidth: layout.roomWidth ?? 6.4, roomDepth: layout.roomDepth ?? 2.5, selectedId, objects: layout.objects, walls: layout.walls, openings: layout.openings };
+  sceneContextRef.current = { env: layout.env, roomWidth: layout.roomWidth ?? 6.4, roomDepth: layout.roomDepth ?? 2.5, floorMaterial: layout.floorMaterial ?? 'oak', floorColor: layout.floorColor ?? '#9b8064', selectedId, objects: layout.objects, walls: layout.walls, openings: layout.openings };
 
   useEffect(() => {
     let active = true;
