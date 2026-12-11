@@ -24,6 +24,7 @@ export type StudioAction = {
 };
 
 const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fitObject = (layout: StudioLayout, object: StudioObject) => constrainObject(object, layout.roomWidth, layout.roomDepth);
 
 export function parseStudioCommand(text: string): StudioCommand | null {
   const value = normalize(text);
