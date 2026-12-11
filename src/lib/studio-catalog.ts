@@ -59,7 +59,7 @@ export const STUDIO_CATALOG: StudioCatalogEntry[] = [
   ] },
   { id: 'rug', label: 'Koberec', category: 'Dekorace', icon: 'rug', parts: [
     box(0, .015, 0, 1.9, .03, 1.35, '#9c7770', 'standard'),
-    box(0, .033, 0, 1.72, .008, 1.17, '#c6a58e', 'standard'),
+    box(0, .07, 0, 1.72, .04, 1.17, '#c6a58e', 'standard'),
   ] },
   { id: 'plant', label: 'Pokojová rostlina', category: 'Dekorace', icon: 'plant', parts: [
     cylinder(0, .2, 0, .44, .4, .44, '#a66f4c', 'standard'),
