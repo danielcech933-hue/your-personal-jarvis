@@ -62,9 +62,14 @@ export function StudioPlanView({
   const patternHeight = HEIGHT / Math.max(1, Math.round(roomDepth * 2));
   const metresToPixels = (WIDTH / roomWidth + HEIGHT / roomDepth) / 2;
 
-  const snapPoint = (point: StudioPoint): StudioPoint => snapToGrid
-    ? { x: Math.round(point.x * 10) / 10, z: Math.round(point.z * 10) / 10 }
-    : point;
+  const snapPoint = (point: StudioPoint): StudioPoint => {
+    const x = snapToGrid ? Math.round(point.x * 10) / 10 : point.x;
+    const z = snapToGrid ? Math.round(point.z * 10) / 10 : point.z;
+    return {
+      x: Math.max(minX, Math.min(maxX, x)),
+      z: Math.max(minZ, Math.min(maxZ, z)),
+    };
+  };
 
   const snapWallEndpoint = (point: StudioPoint, threshold = 0.16): StudioPoint => {
     const endpoints = (layout.walls ?? []).flatMap(wall => [wall.start, wall.end]);
@@ -322,7 +327,7 @@ export function StudioPlanView({
             fill={selected ? '#91dcb9' : '#c1cbc4'} fontSize="8" pointerEvents="none">
             {studioWallLength(wall).toFixed(2)} m
           </text>
-          {selected && tool === 'select' && <>
+          {selected && tool === 'select' && !['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(wall.id) && <>
             <circle cx={start.x} cy={start.y} r="6" fill="#171c20" stroke="#91dcb9" strokeWidth="2"
               style={{ cursor: 'crosshair' }} onPointerDown={event => startWallPoint(event, wall.id, 'start')} />
             <circle cx={end.x} cy={end.y} r="6" fill="#171c20" stroke="#91dcb9" strokeWidth="2"
