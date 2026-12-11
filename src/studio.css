@@ -142,3 +142,20 @@
   .studio-toolbar { max-width:calc(100% - 16px); gap:3px; }
   .studio-toolbar button[data-size="sm"] { padding-inline:5px; font-size:9px; }
 }
+
+/* Room template starter panel */
+.studio-template-panel { padding:14px 0 16px; margin:4px 0 15px; border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
+.studio-template-panel .studio-section-title { margin-bottom:9px; }
+.studio-template-panel .studio-section-title span { font-size:8px; letter-spacing:.12em; }
+.studio-template-panel select { margin-top:5px; height:34px; padding:6px 8px; }
+.studio-template-panel p { margin:8px 0 10px; min-height:28px; color:var(--muted-foreground); font-size:9px; line-height:1.45; }
+.studio-template-apply { width:100%; min-height:32px; justify-content:center; gap:7px; font-size:10px; }
+.studio-template-apply svg { width:13px; height:13px; }
+@media(max-width:700px) {
+  .studio-template-panel { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:4px 8px; padding:8px 0; margin:8px 0; }
+  .studio-template-panel .studio-section-title { grid-column:1/-1; margin:0; }
+  .studio-template-panel label { min-width:0; }
+  .studio-template-panel select { margin:0; height:32px; }
+  .studio-template-panel p { display:none; }
+  .studio-template-apply { width:auto; padding-inline:10px; white-space:nowrap; }
+}
