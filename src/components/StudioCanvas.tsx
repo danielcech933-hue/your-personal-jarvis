@@ -6,7 +6,7 @@ import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
 import { loadPrivateStudioAsset, type AuthSession } from '@/lib/supabase-rest';
 
-type Props = { layout: StudioLayout; session: AuthSession | null; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
@@ -23,10 +23,10 @@ export function StudioCanvas(props: Props) {
       const T = await import('three');
       const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (disposed) return;
-      const renderer = new T.WebGLRenderer({ antialias: true });
+      const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
-      renderer.toneMapping = T.ACESFilmicToneMapping; renderer.outputColorSpace = T.SRGBColorSpace;
+      renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.outputColorSpace = T.SRGBColorSpace;
       element.appendChild(renderer.domElement);
       const scene = new T.Scene(); scene.background = new T.Color(0x20242a);
       const camera = new T.PerspectiveCamera(42, 1, .1, 100);
@@ -40,6 +40,22 @@ export function StudioCanvas(props: Props) {
       const objects = new Map<string, Three.Object3D>();
       const disposeTree = (root: Three.Object3D) => root.traverse(node => { if (node instanceof T.Mesh) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
       function render() { if (!disposed) renderer.render(scene, camera); }
+      latest.current.captureRef.current = () => {
+        render();
+        renderer.domElement.toBlob(blob => {
+          if (!blob || disposed) return;
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          const fileName = (latest.current.layout.projectName ?? 'room-ai-studio')
+            .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+          anchor.href = url;
+          anchor.download = (fileName || 'room-ai-studio') + '-3d.png';
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+        }, 'image/png');
+      };
       function rebuild() {
         const version = ++rebuildVersion;
         if (room) { scene.remove(room); disposeTree(room); }
@@ -172,7 +188,7 @@ export function StudioCanvas(props: Props) {
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
       refresh.current = rebuild; reset.current = resetCamera;
       resize(); resetCamera(); rebuild();
-      cleanup = () => { rebuildVersion += 1; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
+      cleanup = () => { rebuildVersion += 1; latest.current.captureRef.current = null; observer.disconnect(); controls.dispose(); if (room) disposeTree(room); if (selectionRef.current) { selectionRef.current.geometry.dispose(); selectionRef.current.material.dispose(); } renderer.dispose(); renderer.domElement.remove(); refresh.current = null; reset.current = null; };
     })().catch(e => { if (!disposed) setError(e instanceof Error ? e.message : '3D scénu nelze načíst.'); });
     return () => { disposed = true; cleanup(); };
   }, []);
