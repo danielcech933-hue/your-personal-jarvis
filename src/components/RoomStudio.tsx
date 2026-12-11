@@ -7,7 +7,7 @@ import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
 import { constrainObject, createStudioObject, initialStudio, loadStudio, parseStudioLayout, saveStudio, type StudioLayout, type StudioObject } from '@/lib/studio-layout';
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
-import { deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioAsset, loadPrivateStudioProject, savePrivateStudioProject, uploadPrivateStudioAsset, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
+import { deletePrivateStudioAsset, deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioAsset, loadPrivateStudioProject, savePrivateStudioProject, uploadPrivateStudioAsset, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
 import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId } from '@/lib/studio-catalog';
 import { StudioPlanView } from './StudioPlanView';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
@@ -213,6 +213,7 @@ export function RoomStudio() {
     ++cloudSaveVersionRef.current;
     try {
       await deletePrivateStudioProject(session, deletingId);
+      await Promise.allSettled(currentRef.current.layout.objects.flatMap(object => object.assetPath ? [deletePrivateStudioAsset(session, object.assetPath)] : []));
       setCloudProjects(remaining);
       const nextProject = remaining[0]!;
       const remote = await loadPrivateStudioProject(session, nextProject.client_project_id);
