@@ -181,3 +181,5 @@
   .studio-catalog-filters { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:5px; margin:0 0 6px; }
   .studio-catalog-filters input,.studio-catalog-filters select { height:30px; min-height:30px; padding:4px 5px; }
 }
+
+.studio-wall-note { margin:2px 0 0; padding:8px; border-left:2px solid var(--primary); background:var(--background); color:var(--muted-foreground); font-size:9px; line-height:1.45; }
