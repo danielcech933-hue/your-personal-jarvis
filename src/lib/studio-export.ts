@@ -83,7 +83,7 @@ export function buildStudioInventoryCsv(layout: StudioLayout) {
   const roomDepth = layout.roomDepth ?? 2.5;
   const quote = (value: unknown) => {
     const raw = String(value ?? '');
-    const safe = typeof value === 'string' && /^[\\s]*[=+\\-@]/.test(raw) ? "'" + raw : raw;
+    const safe = typeof value === 'string' && ['=', '+', '-', '@'].includes(raw.trimStart()[0] ?? '') ? "'" + raw : raw;
     return '"' + safe.replace(/"/g, '""') + '"';
   };
   const rows = [
