@@ -214,8 +214,8 @@ export function StudioCanvas(props: Props) {
         const surfaceTexture = wallTextures.get(wall.material);
         const wallMaterial = new T.MeshStandardMaterial({
           color: wall.color,
-          map: wall.material === 'glass' ? undefined : surfaceTexture,
-          bumpMap: wall.material === 'glass' ? undefined : surfaceTexture,
+          map: wall.material === 'glass' ? null : surfaceTexture ?? null,
+          bumpMap: wall.material === 'glass' ? null : surfaceTexture ?? null,
           bumpScale: wall.material === 'brick' ? .025 : wall.material === 'concrete' ? .009 : wall.material === 'wood' ? .006 : .002,
           roughness,
           metalness: wall.material === 'glass' ? .08 : wall.material === 'wood' ? .02 : 0,
@@ -330,8 +330,8 @@ export function StudioCanvas(props: Props) {
           const floorTexture = floorTextures.get(floorKind);
           floorMesh.material = new T.MeshStandardMaterial({
             color: layout.floorColor ?? '#9b8064',
-            map: floorTexture,
-            bumpMap: floorTexture,
+            map: floorTexture ?? null,
+            bumpMap: floorTexture ?? null,
             bumpScale: floorKind === 'tile' ? .003 : floorKind === 'carpet' ? .012 : .006,
             roughness: floorKind === 'tile' ? .58 : floorKind === 'oak' ? .76 : .94,
             metalness: 0,
