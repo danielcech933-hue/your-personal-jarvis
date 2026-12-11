@@ -14,6 +14,7 @@ import { addStudioOpeningAtPoint, createStudioWall, resizeStudioPerimeterWalls, 
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
 import { decodeStudioZip, encodeStudioZip } from '@/lib/studio-archive';
 import { encodeStudioRenderPackZip } from '@/lib/studio-render-pack';
+import { createStudioTemplate, STUDIO_TEMPLATES, type StudioTemplateId } from '@/lib/studio-templates';
 
 async function validateStudioGlb(buffer: ArrayBuffer) {
   if (buffer.byteLength < 12 || buffer.byteLength > 10 * 1024 * 1024) {
@@ -65,6 +66,7 @@ export function RoomStudio() {
   const [showAllWalls, setShowAllWalls] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [projectName, setProjectName] = useState('Můj pokoj');
+  const [templateId, setTemplateId] = useState<StudioTemplateId>('living-room');
   const [historyVersion, setHistoryVersion] = useState(0);
   const historyRef = useRef<StudioLayout[]>([]);
   const redoRef = useRef<StudioLayout[]>([]);
@@ -535,6 +537,24 @@ export function RoomStudio() {
     setSelectedId(object.id);
   };
 
+  const applyRoomTemplate = () => {
+    const template = STUDIO_TEMPLATES.find(item => item.id === templateId);
+    if (!template) return;
+    if (!window.confirm('Použít šablonu „' + template.label + '“? Aktuální rozmístění nábytku a příček bude nahrazeno novým návrhem.')) return;
+    const next = createStudioTemplate(templateId);
+    pushHistory(currentRef.current.layout);
+    commit(next, false);
+    const nextSelected = next.objects[0]?.id ?? next.walls[0]?.id ?? null;
+    currentRef.current = { layout: next, selectedId: nextSelected };
+    setLayout(next);
+    setProjectName(next.projectName ?? template.label);
+    setSelectedId(nextSelected);
+    setDisplayMode('2d');
+    setPlanTool('select');
+    setSaved(saveStudio(next));
+    setNotice('Načetl jsem šablonu „' + template.label + '“. Nyní můžeš upravit stěny, otvory i nábytek.');
+  };
+
   const exportFile = (name: string, text: string, type: string) => {
     const blob = new Blob([text], { type });
     const url = URL.createObjectURL(blob);
@@ -937,6 +957,14 @@ export function RoomStudio() {
           {STUDIO_CATALOG.map(entry => <Button key={entry.id} className="studio-catalog-item" variant="ghost" onClick={() => addCatalog(entry.id)}>
             <Cuboid /><span>{entry.label}</span><Plus size={13} />
           </Button>)}
+        </div>
+        <div className="studio-template-panel">
+          <div className="studio-section-title">Rychlý začátek <span>ŠABLONY</span></div>
+          <label>Typ místnosti<select value={templateId} onChange={event => setTemplateId(event.currentTarget.value as StudioTemplateId)}>
+            {STUDIO_TEMPLATES.map(template => <option key={template.id} value={template.id}>{template.label}</option>)}
+          </select></label>
+          <p>{STUDIO_TEMPLATES.find(template => template.id === templateId)?.description}</p>
+          <Button size="sm" className="studio-template-apply" variant="secondary" onClick={applyRoomTemplate}><Plus size={14} /> Použít šablonu</Button>
         </div>
         <div className="studio-section-title">Objekty <span>{String(layout.objects.length).padStart(2, '0')}</span></div>
         <div className="studio-object-list">
