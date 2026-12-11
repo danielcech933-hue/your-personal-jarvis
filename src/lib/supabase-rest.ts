@@ -182,3 +182,87 @@ export async function deletePrivateStudioProject(session: AuthSession, projectId
   });
   if (!response.ok) throw new Error("Projekt se nepodařilo odstranit.");
 }
+
+const STUDIO_MODELS_BUCKET = "room-studio-models";
+
+function encodeStoragePath(path: string) {
+  return path.split("/").map(segment => encodeURIComponent(segment)).join("/");
+}
+
+function validateStudioAssetPath(path: string, ownerId: string) {
+  return path.length <= 160
+    && path.startsWith(ownerId + "/")
+    && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.glb$/i.test(path);
+}
+
+export async function uploadPrivateStudioAsset(
+  session: AuthSession,
+  path: string,
+  file: File,
+): Promise<void> {
+  if (!validateStudioAssetPath(path, session.user.id)) {
+    throw new Error("Neplatná cesta 3D modelu.");
+  }
+  if (file.size < 12 || file.size > 10 * 1024 * 1024) {
+    throw new Error("3D model musí mít velikost do 10 MB.");
+  }
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
+  const response = await fetch(
+    `${SUPABASE_URL}/storage/v1/object/${STUDIO_MODELS_BUCKET}/${encodeStoragePath(path)}`,
+    {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: "Bearer " + currentSession.access_token,
+        "Content-Type": "model/gltf-binary",
+        "x-upsert": "false",
+      },
+      body: file,
+    },
+  );
+  if (!response.ok) throw new Error("Soukromé uložení 3D modelu se nepodařilo.");
+}
+
+export async function loadPrivateStudioAsset(session: AuthSession, path: string): Promise<ArrayBuffer> {
+  if (!validateStudioAssetPath(path, session.user.id)) {
+    throw new Error("Neplatná cesta 3D modelu.");
+  }
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
+  const response = await fetch(
+    `${SUPABASE_URL}/storage/v1/object/authenticated/${STUDIO_MODELS_BUCKET}/${encodeStoragePath(path)}`,
+    {
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: "Bearer " + currentSession.access_token,
+      },
+    },
+  );
+  if (!response.ok) throw new Error("3D model se nepodařilo načíst z privátního úložiště.");
+  return await response.arrayBuffer();
+}
+
+export async function deletePrivateStudioAsset(session: AuthSession, path: string): Promise<void> {
+  if (!validateStudioAssetPath(path, session.user.id)) {
+    throw new Error("Neplatná cesta 3D modelu.");
+  }
+  const currentSession = await ensureSession();
+  if (!currentSession || currentSession.user.id !== session.user.id) {
+    throw new Error("Přihlášení vypršelo. Přihlas se prosím znovu.");
+  }
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${STUDIO_MODELS_BUCKET}`, {
+    method: "DELETE",
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: "Bearer " + currentSession.access_token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ prefixes: [path] }),
+  });
+  if (!response.ok) throw new Error("3D model se nepodařilo odstranit z úložiště.");
+}
