@@ -273,7 +273,18 @@ export function StudioPlanView({
       <rect x="0" y="0" width={VIEW_WIDTH} height={VIEW_HEIGHT} rx="10" fill="#171c20" />
       <rect x={LEFT} y={TOP} width={WIDTH} height={HEIGHT} rx="2" fill="#222a2b" />
       <rect x={LEFT} y={TOP} width={WIDTH} height={HEIGHT} fill="url(#studio-plan-grid)" />
-      <text x={LEFT} y="20" fill="#8f9b95" fontSize="10">PŮDORYS · 10 CM MŘÍŽKA</text>
+      <g fill="none" stroke="#71877a" strokeWidth="1">
+        <line x1={LEFT} y1={TOP - 10} x2={LEFT + WIDTH} y2={TOP - 10} />
+        <path d={`M ${LEFT} ${TOP - 15} v10 M ${LEFT + WIDTH} ${TOP - 15} v10`} />
+        <line x1={LEFT - 12} y1={TOP} x2={LEFT - 12} y2={TOP + HEIGHT} />
+        <path d={`M ${LEFT - 17} ${TOP} h10 M ${LEFT - 17} ${TOP + HEIGHT} h10`} />
+      </g>
+      <text x={LEFT + WIDTH / 2} y={TOP - 15} fill="#91dcb9" textAnchor="middle" fontSize="9">{roomWidth.toFixed(2)} m</text>
+      <text x="12" y={TOP + HEIGHT / 2} transform={`rotate(-90 12 ${TOP + HEIGHT / 2})`} fill="#91dcb9" textAnchor="middle" fontSize="9">{roomDepth.toFixed(2)} m</text>
+      <g transform={`translate(${VIEW_WIDTH - 22} 22)`}>
+        <path d="M 0 10 L 0 -7 M -5 -1 L 0 -8 L 5 -1" fill="none" stroke="#91dcb9" strokeWidth="1.5" />
+        <text x="0" y="20" fill="#91dcb9" fontSize="8" textAnchor="middle">N</text>
+      </g>
 
       {Array.from({ length: 7 }, (_, index) => {
         const x = LEFT + (index / 6) * WIDTH;
