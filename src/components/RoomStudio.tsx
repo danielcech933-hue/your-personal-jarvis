@@ -67,7 +67,7 @@ export function RoomStudio() {
   const commit = (next: StudioLayout, recordHistory = true) => {
     const previous = currentRef.current.layout;
     if (recordHistory && previous !== next) pushHistory(previous);
-    const named = { ...next, projectName };
+    const named = { ...next, projectName: next.projectName ?? projectName };
     currentRef.current = { ...currentRef.current, layout: named };
     setLayout(named);
     setSaved(saveStudio(named));
@@ -323,7 +323,7 @@ export function RoomStudio() {
           ? <StudioCanvas layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))}
               snapToGrid={snapToGrid} mode={mode} view={view} />
-          : <StudioPlanView layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
+          : <StudioPlanView layout={layout} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject} snapToGrid={snapToGrid}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))} />}
         <div className="studio-toolbar">
           <Button variant={mode === 'orbit' ? 'secondary' : 'ghost'} size="icon" title="Výběr a kamera" aria-label="Výběr a kamera" onClick={() => setMode('orbit')}><MousePointer2 /></Button>
