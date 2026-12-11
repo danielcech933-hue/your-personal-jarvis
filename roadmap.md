@@ -18,3 +18,10 @@
 - [ ] Ruční ověření všech interakcí v prohlížeči a desktopu/mobilu.
 
 Podrobný release checklist: `docs/STUDIO_FINALIZATION.md`.
+
+## Přesné ovládání prostoru (bez změn renderování)
+- [x] Bezpečné helpery a testy geometrie stěn a rotace.
+- [x] Inspector stěn a nábytku, přichytávání a historie (čeká ruční QA).
+- [x] Technický půdorys, orientace, kreslení a pointer capture (čeká ruční QA).
+- [x] Předvolby orbit kamery bez změny render pipeline (čeká ruční QA).
+- [ ] Dokumentace, testy, lint, kontrola diffu a ověření dostupných interakcí.

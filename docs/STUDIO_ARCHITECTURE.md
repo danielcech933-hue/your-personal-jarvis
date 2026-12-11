@@ -54,3 +54,15 @@ Example prompts:
 - "Změň podlahu na světlý dub a stěny na teplou bílou."
 
 AI construction geometry is for concept design and visualisation. It is not a certified construction drawing, structural calculation or substitute for a measured/as-built survey.
+
+## Přesné ovládání prostoru
+
+- Příčky: Délka a Úhel ve vlastnostech mění skutečné body A/B kolem středu; délka zachovává směr. Střed X/Z mění umístění. Body A/B zůstávají v rozbalovací skupině. Obvod řídí rozměry místnosti.
+- Úhel stěny od A k B: 0° = +X vpravo, 90° = +Z dolů, 180° = −X vlevo, 270° = −Z sever. Rychlé zarovnání a otočení zachovávají střed. Neplatné změny a poškození otvorů se odmítají.
+- Nábytek zachovává původní Three.js yaw: kladná rotace otáčí +X k −Z; šipka v půdorysu a kruhový ukazatel používají stejnou konvenci. Číselné pole, slider, kroky a Reset 0°; přichytávání 15° / 5° / vypnuto. Slider ukládá jednu akci po uvolnění.
+- Q/E otáčí nábytek o −/+15°, Shift o 45°, Alt o 90°. Esc vrací výběr a ruší rozkreslenou stěnu. Zkratky se neuplatňují v textových polích.
+- Mřížka: 5 cm / 10 cm (výchozí) / 25 cm / bez přichycení. Tažení kreslí stěnu; živý náhled ukazuje délku, úhel a ΔX/ΔZ. Shift vynucuje vazbu 15°; blízké rohy se zachytí.
+- Půdorys odlišuje obvod a příčky, zvýrazňuje hostitelskou stěnu vybraného otvoru, ukazuje sever, osy a orientaci nábytku.
+- Kamera: přední, zadní, levá, pravá, horní a výchozí pohled. Myš: tažení obíhá, kolečko přibližuje, pravé tlačítko posouvá; dotyk používá jeden/dva prsty. Kamera neotáčí nábytkem.
+
+Tato změna nerozšiřuje renderování, capture ani Blender export. Ruční ověření v prohlížeči zatím nebylo provedeno.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useChat } from '@ai-sdk/react';
-import { Armchair, ArrowUpRight, Archive, Check, Copy, Cuboid, Download, FileUp, Grid3X3, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload, FolderPlus } from 'lucide-react';
+import { Armchair, ArrowUpRight, Archive, Check, Copy, Cuboid, Download, FileUp, Hand, Lamp, Leaf, Loader2, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Send, Trash2, Undo2, Upload, FolderPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StudioCanvas } from './StudioCanvas';
 import { ENVIRONMENTS, FURNITURE_LABELS, VARIANTS, type FurnitureId, type RoomEnvironment } from '@/lib/room-layout';
@@ -9,6 +9,8 @@ import { constrainObject, createStudioObject, initialStudio, loadStudio, parseSt
 import { applyStudioAction, type StudioAction } from '@/lib/studio-commands';
 import { deletePrivateStudioAsset, deletePrivateStudioProject, ensureSession, listPrivateStudioProjects, loadPrivateStudioAsset, loadPrivateStudioProject, savePrivateStudioProject, uploadPrivateStudioAsset, type AuthSession, type StudioProjectSummary } from '@/lib/supabase-rest';
 import { STUDIO_CATALOG, createCatalogObject, type StudioCatalogId, type StudioCatalogEntry } from '@/lib/studio-catalog';
+import { StudioRotationControl, StudioWallInspector } from './StudioSpatialControls';
+import { degreesToRadians, isPerimeterWall, radiansToDegrees, rotationKeyDelta, validateWallEdit, type CameraPreset } from '@/lib/studio-spatial';
 import { StudioPlanView, type StudioPlanTool } from './StudioPlanView';
 import { addStudioOpeningAtPoint, createStudioWall, resizeStudioPerimeterWalls, type StudioOpening, type StudioWall, type StudioPoint } from '@/lib/studio-architecture';
 import { buildStudioInventoryCsv, buildStudioPlanSvg } from '@/lib/studio-export';
@@ -65,6 +67,9 @@ export function RoomStudio() {
   const [planTool, setPlanTool] = useState<StudioPlanTool>('select');
   const [showAllWalls, setShowAllWalls] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(true);
+  const [gridStep, setGridStep] = useState(.1);
+  const [rotationStep, setRotationStep] = useState(15);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('default');
   const [projectName, setProjectName] = useState('Můj pokoj');
   const [templateId, setTemplateId] = useState<StudioTemplateId>('living-room');
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -377,11 +382,14 @@ export function RoomStudio() {
       setNotice('Místnost nelze zmenšit: nejdřív přesuň nebo uprav příčku „' + outOfBoundsPartition.id + '“, aby zůstala uvnitř nových rozměrů.');
       return;
     }
+    const resizedWalls = resizeStudioPerimeterWalls(current.walls ?? [], roomWidth, roomDepth);
+    const invalidOpening = resizedWalls.map(wall => validateWallEdit(wall, wall, current.openings, roomWidth, roomDepth)).find(Boolean);
+    if (invalidOpening) { setNotice(invalidOpening); return; }
     commit({
       ...current,
       roomWidth,
       roomDepth,
-      walls: resizeStudioPerimeterWalls(current.walls ?? [], roomWidth, roomDepth),
+      walls: resizedWalls,
       openings: current.openings ?? [],
       objects: current.objects.map(object => constrainObject(object, roomWidth, roomDepth)),
     });
@@ -397,6 +405,8 @@ export function RoomStudio() {
     let index = 0;
     while ((current.walls ?? []).some(wall => wall.id === 'wall-custom-' + index)) index += 1;
     const wall = createStudioWall(start, end, index);
+    const reason = validateWallEdit(wall, wall, current.openings, current.roomWidth ?? 6.4, current.roomDepth ?? 2.5);
+    if (reason || current.walls.length >= 100) { setNotice(reason ?? 'Nejvýše 100 stěn v projektu.'); return; }
     const next = { ...current, walls: [...(current.walls ?? []), wall], openings: current.openings ?? [] };
     commit(next);
     currentRef.current = { layout: next, selectedId: wall.id };
@@ -418,89 +428,20 @@ export function RoomStudio() {
     setNotice(type === 'door' ? 'Dveře byly vloženy do stěny.' : 'Okno bylo vloženo do stěny.');
   };
 
-  const patchWall = (id: string, values: Partial<StudioWall>) => {
+  const patchWall = (id: string, values: Partial<StudioWall>, recordHistory = true) => {
     const current = currentRef.current.layout;
-    const isPerimeter = ['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(id);
-    if (isPerimeter && (values.start || values.end)) {
-      setNotice('Tvar obvodové stěny uprav přes rozměry místnosti, aby zůstaly zachované rohy.');
-      return;
-    }
-    const updated = (current.walls ?? []).map(wall => {
-      if (wall.id !== id) return wall;
-      const bounds = { x: (current.roomWidth ?? 6.4) / 2, z: (current.roomDepth ?? 2.5) / 2 };
-      const next = { ...wall, ...values };
-      if (values.start) next.start = {
-        x: Math.max(-bounds.x, Math.min(bounds.x, values.start.x)),
-        z: Math.max(-bounds.z, Math.min(bounds.z, values.start.z)),
-      };
-      if (values.end) next.end = {
-        x: Math.max(-bounds.x, Math.min(bounds.x, values.end.x)),
-        z: Math.max(-bounds.z, Math.min(bounds.z, values.end.z)),
-      };
-      return next;
-    });
-    const target = updated.find(wall => wall.id === id);
-    if (!target || Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z) < .4) {
-      setNotice('Stěna musí zůstat dlouhá alespoň 40 cm.');
-      return;
-    }
-    const targetOpenings = (current.openings ?? []).filter(opening => opening.wallId === id);
-    const length = Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z);
-    if (targetOpenings.some(opening => length < opening.width + .2)) {
-      setNotice('Stěna je příliš krátká pro stávající dveře nebo okna. Nejdřív zmenši nebo odstraň otvory.');
-      return;
-    }
-    const adjustedOpenings = (current.openings ?? []).map(opening => {
-      if (opening.wallId !== id) return opening;
-      const width = opening.width;
-      const sillHeight = opening.type === 'door' ? 0 : Math.min(opening.sillHeight, target.height - .4);
-      return {
-        ...opening,
-        width,
-        sillHeight,
-        height: Math.min(opening.height, Math.max(.4, target.height - sillHeight)),
-        position: Math.max((width / 2 + .1) / length, Math.min(1 - (width / 2 + .1) / length, opening.position)),
-      };
-    });
-    const boundedOpenings = adjustedOpenings.filter(opening => opening.wallId === id);
-    const overlaps = boundedOpenings.some((opening, index) => boundedOpenings.slice(index + 1).some(other =>
-      Math.abs(other.position * length - opening.position * length) < (other.width + opening.width) / 2 + .02
-    ));
-    if (overlaps) {
-      setNotice('Stěnu nelze zkrátit nebo přesunout, protože by se dveře či okna překrývaly.');
-      return;
-    }
-    commit({ ...current, walls: updated, openings: adjustedOpenings });
+    const previous = current.walls.find(wall => wall.id === id);
+    if (!previous) return;
+    const next = { ...previous, ...values };
+    const reason = validateWallEdit(previous, next, current.openings, current.roomWidth ?? 6.4, current.roomDepth ?? 2.5);
+    if (reason) { setNotice(reason); return; }
+    if (JSON.stringify(previous) === JSON.stringify(next)) return;
+    commit({ ...current, walls: current.walls.map(wall => wall.id === id ? next : wall) }, recordHistory);
+    setNotice('Stěna byla upravena.');
   };
 
   const moveWallPoint = (id: string, endpoint: 'start' | 'end', point: StudioPoint) => {
-    if (['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(id)) return;
-    const current = currentRef.current.layout;
-    const roomWidth = current.roomWidth ?? 6.4;
-    const roomDepth = current.roomDepth ?? 2.5;
-    const bounded = {
-      x: Math.max(-roomWidth / 2, Math.min(roomWidth / 2, point.x)),
-      z: Math.max(-roomDepth / 2, Math.min(roomDepth / 2, point.z)),
-    };
-    const walls = (current.walls ?? []).map(wall => wall.id === id
-      ? { ...wall, [endpoint]: bounded }
-      : wall);
-    const target = walls.find(wall => wall.id === id);
-    if (!target) return;
-    const length = Math.hypot(target.end.x - target.start.x, target.end.z - target.start.z);
-    if (length < .4) return;
-    const wallOpenings = (current.openings ?? []).filter(opening => opening.wallId === id);
-    if (wallOpenings.some(opening => length < opening.width + .2)) return;
-    const openings = (current.openings ?? []).map(opening => {
-      if (opening.wallId !== id) return opening;
-      const margin = (opening.width / 2 + .1) / length;
-      return { ...opening, position: Math.max(margin, Math.min(1 - margin, opening.position)) };
-    });
-    const boundedOpenings = openings.filter(opening => opening.wallId === id);
-    if (boundedOpenings.some((opening, index) => boundedOpenings.slice(index + 1).some(other =>
-      Math.abs(other.position * length - opening.position * length) < (other.width + opening.width) / 2 + .02
-    ))) return;
-    commit({ ...current, walls, openings }, false);
+    patchWall(id, { [endpoint]: point }, false);
   };
 
   const patchOpening = (id: string, values: Partial<StudioOpening>) => {
@@ -859,7 +800,16 @@ export function RoomStudio() {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
-      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key === 'Escape') { event.preventDefault(); setPlanTool('select'); setMode('orbit'); return; }
+      if (!(event.ctrlKey || event.metaKey)) {
+        const delta = rotationKeyDelta(event.code, event.shiftKey, event.altKey);
+        const current = currentRef.current;
+        const object = current.layout.objects.find(item => item.id === current.selectedId);
+        if (delta !== null && object && !event.repeat) {
+          event.preventDefault(); patch(object.id, { rot: degreesToRadians(radiansToDegrees(object.rot) + delta) });
+        }
+        return;
+      }
       if (event.key.toLowerCase() === 'z' && event.shiftKey) { event.preventDefault(); redo(); }
       else if (event.key.toLowerCase() === 'z') { event.preventDefault(); undo(); }
       else if (event.key.toLowerCase() === 'y') { event.preventDefault(); redo(); }
@@ -873,10 +823,10 @@ export function RoomStudio() {
       ...currentRef.current.layout,
       objects: currentRef.current.layout.objects.map(object => {
         if (object.id !== id) return object;
-        let next: StudioObject = { ...object, ...values };
+        let next: StudioObject = { ...object, ...values, ...(values.rot === undefined ? {} : { rot: degreesToRadians(radiansToDegrees(values.rot)) }) };
         if (object.kind === 'custom' && object.parts) {
-          if (values.color) next.parts = (next.parts ?? []).map(part => ({ ...part, color: values.color! }));
-          if (values.material) next.parts = (next.parts ?? []).map(part => ({ ...part, material: values.material! }));
+          if (values.color) next.parts = (next.parts ?? []).map(part => ({ ...part, color: values.color ?? part.color }));
+          if (values.material) next.parts = (next.parts ?? []).map(part => ({ ...part, material: values.material ?? part.material }));
         }
         return constrainObject(next, currentRef.current.layout.roomWidth, currentRef.current.layout.roomDepth);
       }),
@@ -1075,8 +1025,8 @@ export function RoomStudio() {
         {displayMode === '3d'
           ? <StudioCanvas layout={layout} session={sessionRef.current} captureRef={renderCaptureRef} exportRenderPackRef={exportRenderPackRef} showAllWalls={showAllWalls} selectedId={selectedId} onSelect={setSelectedId} onMove={moveObject}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))}
-              snapToGrid={snapToGrid} mode={mode} view={view} />
-          : <StudioPlanView layout={layout} selectedId={selectedId} tool={planTool} onSelect={setSelectedId} onMove={moveObject} onMoveWallPoint={moveWallPoint} onAddWall={addWall} onAddOpening={addOpening} snapToGrid={snapToGrid}
+              snapToGrid={snapToGrid} gridStep={gridStep} cameraPreset={cameraPreset} mode={mode} view={view} />
+          : <StudioPlanView layout={layout} selectedId={selectedId} tool={planTool} onSelect={setSelectedId} onMove={moveObject} onMoveWallPoint={moveWallPoint} onAddWall={addWall} onAddOpening={addOpening} gridStep={gridStep} snapToGrid={snapToGrid}
               onMoveStart={() => pushHistory(currentRef.current.layout)} onMoveEnd={() => setSaved(saveStudio(currentRef.current.layout))} />}
         <div className="studio-toolbar">
           {displayMode === '3d' && <>
@@ -1091,15 +1041,19 @@ export function RoomStudio() {
             <Button variant={planTool === 'window' ? 'secondary' : 'ghost'} size="sm" onClick={() => setPlanTool('window')}>+ Okno</Button>
             <span />
           </>}
-          <Button variant="ghost" size="icon" aria-label="Zachytit mřížku 10 cm" title={snapToGrid ? 'Přichytávání k mřížce zapnuto' : 'Přichytávání k mřížce vypnuto'} onClick={() => setSnapToGrid(value => !value)}><Grid3X3 /></Button>
+          <label className="studio-toolbar-grid">Mřížka<select aria-label="Rozteč mřížky" value={snapToGrid ? gridStep : 0} onChange={event => { const step = Number(event.currentTarget.value); setSnapToGrid(step > 0); if (step > 0) setGridStep(step); }}><option value="0.05">5 cm</option><option value="0.1">10 cm</option><option value="0.25">25 cm</option><option value="0">Bez přichycení</option></select></label>
           {displayMode === '3d' && <Button variant={showAllWalls ? 'secondary' : 'ghost'} size="sm" onClick={() => setShowAllWalls(value => !value)} title="Přepnout mezi pohledem s otevřeným rohem a všemi stěnami">{showAllWalls ? 'Všechny stěny' : 'Otevřený řez'}</Button>}
           <Button variant={displayMode === '3d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('3d')}>3D</Button>
           <Button variant={displayMode === '2d' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDisplayMode('2d')}>2D</Button>
           {displayMode === '3d' && <Button variant="ghost" size="icon" aria-label="Exportovat 3D pohled do PNG" title="Exportovat 3D pohled do PNG" onClick={() => renderCaptureRef.current?.()}><Download /></Button>}
           {displayMode === '3d' && <Button variant="ghost" size="sm" disabled={renderExporting} aria-label="Exportovat renderovací balíček pro Blender Cycles" title="Stáhnout bezplatný fotorealistický renderovací balíček pro Blender Cycles" onClick={() => void exportBlenderRenderPack()}><Cuboid size={15} />{renderExporting ? 'Export…' : 'Blender'}</Button>}
-          <Button variant="ghost" size="icon" aria-label="Výchozí kamera" title="Výchozí kamera" onClick={() => setView(value => value + 1)} disabled={displayMode !== '3d'}><RotateCcw /></Button>
+          <Button variant="ghost" size="icon" aria-label="Výchozí kamera" title="Výchozí kamera" onClick={() => { setCameraPreset('default'); setView(value => value + 1); }} disabled={displayMode !== '3d'}><RotateCcw /></Button>
         </div>
         <div className="studio-view-label"><span /> {displayMode === '3d' ? 'PERSPEKTIVA · 3D' : 'PŮDORYS · 2D'} <small>{String(layout.objects.length).padStart(2, '0')}</small></div>
+        {displayMode === '3d' && <div className="studio-camera-controls" aria-label="Orientace kamery">
+          <div className="studio-camera-presets">{([['front','Přední'],['back','Zadní'],['left','Levá'],['right','Pravá'],['top','Horní']] as const).map(([preset,label]) => <Button key={preset} variant={cameraPreset === preset ? 'secondary' : 'outline'} size="sm" title={`Pohled: ${label}`} onClick={() => { setCameraPreset(preset); setView(value => value + 1); }}>{label}</Button>)}</div>
+          <p>Táhni: oběh · kolečko: zoom · pravé tlačítko: posun · dotyk: jeden/dva prsty</p>
+        </div>}
         {displayMode === '3d' && <div className="studio-scale">1 m <i /></div>}
       </section>
 
@@ -1118,11 +1072,12 @@ export function RoomStudio() {
             }}><Trash2 /></Button>
           </div>
           <div className="studio-property-group"><h2>Transformace</h2><div className="studio-fields">
-            {(['x', 'z', 'rot'] as const).map(key => <label key={key}>{key === 'rot' ? 'Rotace °' : 'Poloha ' + key.toUpperCase() + ' · m'}
-              <input type="number" step={key === 'rot' ? 5 : .1} value={Number((key === 'rot' ? selected.rot * 180 / Math.PI : selected[key]).toFixed(2))}
-                onChange={event => { const number = event.target.valueAsNumber; if (Number.isFinite(number)) patch(selected.id, { [key]: key === 'rot' ? number * Math.PI / 180 : number }); }} />
+            {(['x', 'z'] as const).map(key => <label key={key}>{'Poloha ' + key.toUpperCase() + ' · m'}
+              <input type="number" step={.1} value={Number(selected[key].toFixed(2))}
+                onChange={event => { const number = event.target.valueAsNumber; if (Number.isFinite(number)) patch(selected.id, { [key]: number }); }} />
             </label>)}
           </div></div>
+          <StudioRotationControl key={selected.id} angle={radiansToDegrees(selected.rot)} step={rotationStep} onStep={setRotationStep} onChange={angle => patch(selected.id, { rot: degreesToRadians(angle) })} />
           <div className="studio-property-group"><h2>Měřítko modelu · násobek</h2><div className="studio-fields">
             {(['width', 'height', 'depth'] as const).map((key, index) => <label key={key}>{['Šířka', 'Výška', 'Hloubka'][index]}
               <input type="number" min="0.2" max="3" step="0.1" value={selected[key]} onChange={event => { const number = event.target.valueAsNumber; if (Number.isFinite(number)) patch(selected.id, { [key]: number }); }} />
@@ -1141,27 +1096,10 @@ export function RoomStudio() {
           </div>
         </> : selectedWall ? <>
           <div className="studio-selected-title">
-            <span>Stěna</span>
+            <span>S{layout.walls.findIndex(wall => wall.id === selectedWall.id) + 1} · {isPerimeterWall(selectedWall.id) ? 'Obvod' : 'Příčka'}</span>
             <Button variant="ghost" size="icon" aria-label="Odstranit stěnu" title="Odstranit stěnu" onClick={deleteSelectedArchitecture}><Trash2 /></Button>
           </div>
-          <div className="studio-property-group"><h2>Geometrie · metry</h2><div className="studio-fields">
-            <label>Výška<input type="number" min="2" max="4" step="0.05" value={selectedWall.height} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { height: Math.max(2, Math.min(4, n)) }); }} /></label>
-            <label>Tloušťka<input type="number" min="0.06" max="0.4" step="0.01" value={selectedWall.thickness} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { thickness: Math.max(.06, Math.min(.4, n)) }); }} /></label>
-            <label>Délka<input type="number" value={Number(Math.hypot(selectedWall.end.x - selectedWall.start.x, selectedWall.end.z - selectedWall.start.z).toFixed(2))} disabled /></label>
-          </div></div>
-          <div className="studio-property-group"><h2>Materiál stěny</h2>
-            <label>Typ<select value={selectedWall.material} onChange={event => patchWall(selectedWall.id, { material: event.currentTarget.value as StudioWall['material'] })}>
-              <option value="plaster">Omítka</option><option value="brick">Cihla</option><option value="concrete">Beton</option><option value="wood">Dřevo</option><option value="glass">Sklo</option>
-            </select></label>
-            <label className="studio-color">Barva<input type="color" value={selectedWall.color} onChange={event => patchWall(selectedWall.id, { color: event.currentTarget.value })} /><span>{selectedWall.color.toUpperCase()}</span></label>
-          </div>
-          <div className="studio-property-group"><h2>Umístění · metry</h2><div className="studio-fields">
-            <label>Začátek X<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.start.x} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { start: { ...selectedWall.start, x: n } }); }} /></label>
-            <label>Začátek Z<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.start.z} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { start: { ...selectedWall.start, z: n } }); }} /></label>
-            <label>Konec X<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.end.x} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { end: { ...selectedWall.end, x: n } }); }} /></label>
-            <label>Konec Z<input type="number" step="0.1" disabled={['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id)} value={selectedWall.end.z} onChange={event => { const n = event.currentTarget.valueAsNumber; if (Number.isFinite(n)) patchWall(selectedWall.id, { end: { ...selectedWall.end, z: n } }); }} /></label>
-            {['wall-north', 'wall-east', 'wall-south', 'wall-west'].includes(selectedWall.id) && <p className="studio-wall-note">Tvar obvodových stěn se řídí rozměry místnosti. Vnitřní příčky lze upravovat tažením bodů v půdorysu.</p>}
-          </div></div>
+          <StudioWallInspector wall={selectedWall} onChange={values => patchWall(selectedWall.id, values)} />
         </> : selectedOpening ? <>
           <div className="studio-selected-title">
             <span>{selectedOpening.type === 'door' ? 'Dveře' : 'Okno'}</span>

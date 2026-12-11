@@ -183,3 +183,38 @@
 }
 
 .studio-wall-note { margin:2px 0 0; padding:8px; border-left:2px solid var(--primary); background:var(--background); color:var(--muted-foreground); font-size:9px; line-height:1.45; }
+
+/* Spatial editing uses the existing studio palette; no scene/render changes. */
+.room-studio { --plan-floor: #303a3d; --plan-grid: #59686c; --plan-perimeter: #d3dddf; --plan-partition: #91a9b0; --plan-window: #9cd8ef; --plan-door: #d9c2a3; --plan-outline: #0c1112; --plan-shadow: #000; }
+.studio-toolbar { position:relative; inset:auto; margin:12px; max-width:none; flex-shrink:0; }
+.studio-viewport { display:flex; flex-direction:column; }
+.studio-plan-wrap { position:relative; inset:auto; order:2; flex:1; min-height:0; padding:12px; background:var(--background); }
+.studio-plan-svg { max-height:calc(100% - 80px); min-height:180px; flex:1; }
+.studio-plan-meta { margin-bottom:8px; letter-spacing:0; }
+.studio-plan-meta span:last-child { width:100%; margin-left:0; }
+.studio-plan-wall-label { fill:var(--foreground); paint-order:stroke; stroke:var(--plan-outline); stroke-width:3px; stroke-linejoin:round; font-variant-numeric:tabular-nums; }
+.studio-plan-end-label { fill:var(--primary); font-size:11px; font-weight:bold; paint-order:stroke; stroke:var(--background); stroke-width:2px; }
+.studio-plan-svg [role=button]:focus-visible { outline:2px solid var(--primary); }
+.studio-toolbar-grid { display:flex!important; align-items:center; gap:5px; }
+.studio-toolbar-grid select { margin:0; width:112px; min-height:36px; padding:6px; }
+.studio-angle-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:12px; }
+.studio-angle-actions button { min-height:36px; padding:5px; font-size:11px; }
+.studio-control-help { color:var(--muted-foreground); font-size:11px; line-height:1.6; margin:10px 0; }
+.studio-plan-help { margin:6px auto 20px; text-align:center; }
+.studio-direction-dial { display:block; width:140px; height:140px; margin:0 auto 12px; overflow:visible; }
+.studio-direction-dial circle,.studio-direction-dial path { fill:none; stroke:var(--border); stroke-width:2px; }
+.studio-direction-dial text { fill:var(--muted-foreground); font-size:8px; }
+.studio-direction-dial .studio-direction-arrow { stroke:var(--primary); stroke-width:3px; }
+.studio-exact-coordinates { margin-top:12px; font-size:11px; color:var(--muted-foreground); }
+.studio-exact-coordinates summary { padding:10px 0; cursor:pointer; }
+.studio-properties input[type=range] { padding:0; min-height:36px; accent-color:var(--primary); }
+.studio-camera-controls { position:absolute; bottom:48px; left:16px; right:16px; pointer-events:none; }
+.studio-camera-presets { display:flex; flex-wrap:wrap; gap:5px; pointer-events:auto; }
+.studio-camera-presets button { min-height:36px; font-size:10px; background:var(--card); }
+.studio-camera-controls p { font-size:10px; color:var(--foreground); background:var(--card); width:fit-content; max-width:100%; padding:5px 8px; margin:6px 0 0; }
+.room-studio :is(button,input,select,summary):focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.studio-properties { min-width:0; }
+.studio-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.studio-fields label { min-width:0; }
+@media (min-width:701px) and (max-width:1100px) { .studio-workspace { grid-template-columns:160px minmax(0,1fr) 240px; } .studio-viewport { min-height:460px; } }
+@media (max-width:700px) { .studio-viewport { height:560px; } .studio-toolbar { margin:8px; } .studio-plan-meta { font-size:10px; } .studio-camera-controls { bottom:40px; } }

@@ -5,9 +5,10 @@ import { buildCustomStudioModel } from '@/lib/studio-geometry';
 import { type StudioLayout } from '@/lib/studio-layout';
 import type * as Three from 'three';
 import { loadPrivateStudioAsset, type AuthSession } from '@/lib/supabase-rest';
+import { cameraPresetPosition, type CameraPreset } from '@/lib/studio-spatial';
 import { getStudioWallSections, studioWallLength, type StudioWall } from '@/lib/studio-architecture';
 
-type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; exportRenderPackRef: React.MutableRefObject<(() => Promise<Uint8Array>) | null>; showAllWalls: boolean; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; mode: 'orbit' | 'move'; view: number };
+type Props = { layout: StudioLayout; session: AuthSession | null; captureRef: React.MutableRefObject<(() => void) | null>; exportRenderPackRef: React.MutableRefObject<(() => Promise<Uint8Array>) | null>; showAllWalls: boolean; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, x: number, z: number) => void; onMoveStart?: () => void; onMoveEnd?: () => void; snapToGrid?: boolean; gridStep?: number; cameraPreset?: CameraPreset; mode: 'orbit' | 'move'; view: number };
 export function StudioCanvas(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props); latest.current = props;
@@ -33,7 +34,7 @@ export function StudioCanvas(props: Props) {
       const camera = new T.PerspectiveCamera(42, 1, .1, 100);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.maxPolarAngle = Math.PI / 2 - .03; controls.minDistance = 3; controls.maxDistance = 45; controls.target.set(0, .65, 0);
-      const resetCamera = () => { const dimension = Math.max(latest.current.layout.roomWidth ?? 6.4, latest.current.layout.roomDepth ?? 2.5); camera.position.set(dimension * 1.1, Math.max(6, dimension * .85), dimension * 1.45); controls.target.set(0,.65,0); controls.update(); render(); };
+      const resetCamera = () => { const dimension = Math.max(latest.current.layout.roomWidth ?? 6.4, latest.current.layout.roomDepth ?? 2.5); camera.position.set(...cameraPresetPosition(latest.current.cameraPreset ?? 'default', dimension)); controls.target.set(0,.65,0); controls.update(); render(); };
       scene.add(new T.HemisphereLight(0xe6efff, 0x77716a, 2.5));
       const light = new T.DirectionalLight(0xffefd8, 3); light.position.set(2,7,4); light.castShadow = true; light.shadow.mapSize.set(1024,1024); light.shadow.camera.left = -8; light.shadow.camera.right = 8; light.shadow.camera.top = 8; light.shadow.camera.bottom = -8; scene.add(light);
       let room: Three.Group | null = null;
@@ -460,7 +461,7 @@ export function StudioCanvas(props: Props) {
         if (point && model) offset = point.sub(model.position);
         renderer.domElement.setPointerCapture(event.pointerId);
       };
-      const onMove = (event: PointerEvent) => { if (!dragging) return; ray(event); const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); if (point) { let x = point.x-offset.x; let z = point.z-offset.z; if (latest.current.snapToGrid) { x = Math.round(x * 10) / 10; z = Math.round(z * 10) / 10; } latest.current.onMove(dragging,x,z); } };
+      const onMove = (event: PointerEvent) => { if (!dragging) return; ray(event); const point = raycaster.ray.intersectPlane(plane,new T.Vector3()); if (point) { let x = point.x-offset.x; let z = point.z-offset.z; if (latest.current.snapToGrid) { const step = latest.current.gridStep ?? .1; x = Math.round(x / step) * step; z = Math.round(z / step) * step; } latest.current.onMove(dragging,x,z); } };
       const onUp = (event: PointerEvent) => { const wasDragging = Boolean(dragging); if (!wasDragging && Math.hypot(event.clientX-down.x,event.clientY-down.y) < 5 && event.button === 0) latest.current.onSelect(hit(event) ?? null); if (wasDragging) latest.current.onMoveEnd?.(); dragging = null; controls.enabled = true; };
       controls.addEventListener('change',render);
       renderer.domElement.addEventListener('pointerdown',onDown,true); renderer.domElement.addEventListener('pointermove',onMove); renderer.domElement.addEventListener('pointerup',onUp); renderer.domElement.addEventListener('pointercancel',onUp);
