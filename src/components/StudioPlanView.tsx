@@ -187,6 +187,7 @@ export function StudioPlanView({
     <svg
       ref={svgRef}
       className="studio-plan-svg"
+      preserveAspectRatio="none"
       viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
       role="img"
       aria-label="Půdorys místnosti, stěn, dveří, oken a nábytku"
