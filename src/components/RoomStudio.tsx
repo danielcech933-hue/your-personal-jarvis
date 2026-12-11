@@ -212,14 +212,23 @@ export function RoomStudio() {
     setCloudReady(false);
     ++cloudSaveVersionRef.current;
     try {
+      const remainingScenes = await Promise.all(remaining.map(async project => {
+        const remote = await loadPrivateStudioProject(session, project.client_project_id);
+        if (!remote) throw new Error('Další projekt se nepodařilo načíst.');
+        const parsed = parseStudioLayout(remote.scene, session.user.id);
+        if (!parsed) throw new Error('Další projekt obsahuje neplatná data.');
+        return { project, remote, parsed };
+      }));
+      const stillUsedAssets = new Set(remainingScenes.flatMap(item => item.parsed.objects.flatMap(object => object.assetPath ? [object.assetPath] : [])));
+      const assetsToClean = currentRef.current.layout.objects
+        .flatMap(object => object.assetPath ? [object.assetPath] : [])
+        .filter(path => !stillUsedAssets.has(path));
       await deletePrivateStudioProject(session, deletingId);
-      await Promise.allSettled(currentRef.current.layout.objects.flatMap(object => object.assetPath ? [deletePrivateStudioAsset(session, object.assetPath)] : []));
+      await Promise.allSettled([...new Set(assetsToClean)].map(path => deletePrivateStudioAsset(session, path)));
       setCloudProjects(remaining);
-      const nextProject = remaining[0]!;
-      const remote = await loadPrivateStudioProject(session, nextProject.client_project_id);
-      if (!remote) throw new Error('Další projekt se nepodařilo načíst.');
-      const parsed = parseStudioLayout(remote.scene);
-      if (!parsed) throw new Error('Další projekt obsahuje neplatná data.');
+      const nextProject = remainingScenes[0]!.project;
+      const remote = remainingScenes[0]!.remote;
+      const parsed = remainingScenes[0]!.parsed;
       const next: StudioLayout = { ...parsed, projectName: remote.project_name };
       const nextSelected = next.objects[0]?.id ?? null;
       historyRef.current = [];
