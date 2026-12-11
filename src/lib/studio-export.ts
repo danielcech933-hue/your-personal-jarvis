@@ -79,7 +79,11 @@ export function buildStudioPlanSvg(layout: StudioLayout) {
 }
 
 export function buildStudioInventoryCsv(layout: StudioLayout) {
-  const quote = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"';
+  const quote = (value: unknown) => {
+    const raw = String(value ?? '');
+    const safe = typeof value === 'string' && /^[\\s]*[=+@]/.test(raw) ? "'" + raw : raw;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
   const rows = [
     ['Kategorie', 'Název', 'Typ', 'X / délka (m)', 'Z (m)', 'Rotace (°)', 'Šířka / tloušťka (m)', 'Výška (m)', 'Hloubka (m)', 'Materiál', 'Barva', 'Počet dílů'],
     ['Místnost', layout.projectName ?? 'Můj pokoj', `${roomWidth.toFixed(2)} × ${roomDepth.toFixed(2)} m`, '', '', '', '', '', '', layout.floorMaterial ?? 'oak', layout.floorColor ?? '#9b8064', ''],
