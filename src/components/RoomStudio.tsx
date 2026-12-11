@@ -67,7 +67,7 @@ export function RoomStudio() {
   const commit = (next: StudioLayout, recordHistory = true) => {
     const previous = currentRef.current.layout;
     if (recordHistory && previous !== next) pushHistory(previous);
-    const named = { ...next, projectName: next.projectName ?? projectName };
+    const named = { ...next, projectName: next.projectName ?? currentRef.current.layout.projectName ?? projectName };
     currentRef.current = { ...currentRef.current, layout: named };
     setLayout(named);
     setSaved(saveStudio(named));
